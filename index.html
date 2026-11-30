@@ -667,7 +667,7 @@ function renderFloors(){
 }
 function setFloor(id){S.cur=id;sel=null;draft=null;renderFloors();renderPane();fit();save(false)}
 $('#floors').addEventListener('click',e=>{const b=e.target.closest('[data-fl]');if(!b)return;
- if(b.dataset.fl==='+'){pushUndo();const N=['Rés-do-chão','1.º andar','2.º andar','3.º andar','4.º andar'],n=S.floors.length;const f={id:nid(),name:N[n]||('Piso '+(n+1)),h:3};S.floors.push(f);changed();setFloor(f.id);toast(`${f.name} criado. As divisões do piso de baixo aparecem a tracejado para te guiares.`);return}
+ if(b.dataset.fl==='+'){addFloorDialog();return}
  setFloor(b.dataset.fl)});
 function renderPane(){
  renderFloors();
@@ -891,6 +891,60 @@ $('#bExp').onclick=()=>{const data=ser();try{const a=document.createElement('a')
 $('#bImp').onclick=()=>$('#file').click();
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();const keep=S;save();if(load(t)){const d=S;S=keep;newProject(d,uniq(d.name||f.name.replace(/\.json$/i,'')||'Importado'));toast('Projeto importado como novo projeto.')}else{S=keep;toast('Ficheiro inválido.')}e.target.value=''};
 
+
+
+/* ---------- novo piso ---------- */
+function exteriorSegs(fid){
+ const first=S.floors[0].id,rooms=S.rooms.filter(r=>(r.f||first)===fid),walls=S.walls.filter(w=>(w.f||first)===fid);
+ const R=rooms.map(r=>({x1:Math.min(r.x1,r.x2),x2:Math.max(r.x1,r.x2),y1:Math.min(r.y1,r.y2),y2:Math.max(r.y1,r.y2)}));
+ const inside=(x,y)=>R.some(r=>x>r.x1&&x<r.x2&&y>r.y1&&y<r.y2);
+ const xs=[...new Set(R.flatMap(r=>[r.x1,r.x2]))],ys=[...new Set(R.flatMap(r=>[r.y1,r.y2]))],e=0.01,out=[];
+ const split=(a,b,cuts)=>{const c=[a,b,...cuts.filter(v=>v>a+1e-6&&v<b-1e-6)].sort((p,q)=>p-q);const r=[];for(let i=1;i<c.length;i++)r.push([c[i-1],c[i]]);return r};
+ const seen=new Set();
+ for(const r of R){
+  for(const y of[r.y1,r.y2])for(const[a,b]of split(r.x1,r.x2,xs)){const m=(a+b)/2,k='h'+y+':'+a+':'+b;if(seen.has(k))continue;seen.add(k);if(inside(m,y-e)!==inside(m,y+e))out.push([a,y,b,y])}
+  for(const x of[r.x1,r.x2])for(const[a,b]of split(r.y1,r.y2,ys)){const m=(a+b)/2,k='v'+x+':'+a+':'+b;if(seen.has(k))continue;seen.add(k);if(inside(x-e,m)!==inside(x+e,m))out.push([x,a,x,b])}
+ }
+ // juntar troços seguidos na mesma linha
+ const merge=(list,hz)=>{list.sort((p,q)=>hz?(p[1]-q[1]||p[0]-q[0]):(p[0]-q[0]||p[1]-q[1]));const r=[];for(const s2 of list){const l=r[r.length-1];
+  if(l&&(hz?(l[1]===s2[1]&&Math.abs(l[2]-s2[0])<1e-6):(l[0]===s2[0]&&Math.abs(l[3]-s2[1])<1e-6))){if(hz)l[2]=s2[2];else l[3]=s2[3]}else r.push(s2.slice())}return r};
+ const segs=[...merge(out.filter(q=>q[1]===q[3]),true),...merge(out.filter(q=>q[0]===q[2]),false)];
+ for(const w of walls){const m=[(w.x1+w.x2)/2,(w.y1+w.y2)/2],hz=Math.abs(w.y1-w.y2)<1e-9,n=hz?[0,e]:[e,0];
+  if(!R.length||inside(m[0]-n[0],m[1]-n[1])!==inside(m[0]+n[0],m[1]+n[1]))segs.push([w.x1,w.y1,w.x2,w.y2])}
+ return segs;
+}
+function addFloorDialog(){
+ const N=['Rés-do-chão','1.º andar','2.º andar','3.º andar','4.º andar'],n=S.floors.length,base=S.floors.find(f=>f.id===S.cur)||S.floors[0];
+ const has=f=>S.rooms.some(r=>fl(r)===f.id)||S.walls.some(w=>fl(w)===f.id);
+ const src=S.floors.filter(has),def=has(S.floors[0])?S.floors[0]:(src[0]||null);
+ let d=document.getElementById('dlg');if(!d){d=document.createElement('div');d.id='dlg';d.className='pm';document.body.append(d);d.addEventListener('click',e=>{if(e.target===d)d.classList.remove('open')})}
+ d.innerHTML=`<div class="pmc"><div class="pmh"><h3>Novo piso</h3><button id="dX" aria-label="Fechar">✕</button></div><div class="pml cl" style="padding:14px 16px">
+  <label for="dN">Nome do piso</label><input id="dN" value="${esc(N[n]||('Piso '+(n+1)))}">
+  <label for="dH">Pé-direito + laje (m)</label><input id="dH" type="text" inputmode="decimal" value="${fS(+base.h||3)}">
+  ${def?`<div style="margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:10px">
+   <p style="margin:0 0 8px;font-weight:600">Pretende assumir automaticamente as medidas das paredes exteriores do ${esc(def.name)}?</p>
+   <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:6px 0"><input type="radio" name="dC" value="1" checked style="width:20px;min-height:20px"> Sim, copiar o contorno exterior</label>
+   <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:6px 0"><input type="radio" name="dC" value="0" style="width:20px;min-height:20px"> Não, começar o piso em branco</label>
+   ${src.length>1?`<label for="dS">Copiar de</label><select id="dS" style="width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px 10px;font-size:16px">${src.map(f=>opt(f.id,def.id,esc(f.name))).join('')}</select>`:''}
+   <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:10px 0 0"><input type="checkbox" id="dW" style="width:20px;min-height:20px"> Copiar também as janelas das paredes exteriores</label>
+   <p class="muted" id="dInfo" style="margin:8px 0 0;font-size:14px"></p></div>`:'<p class="muted">Ainda não há paredes desenhadas para copiar.</p>'}
+  <div class="btns"><button class="prim" id="dOk">Criar piso</button><button id="dCan">Cancelar</button></div></div></div>`;
+ d.classList.add('open');
+ const q=x=>d.querySelector(x),srcId=()=>q('#dS')?q('#dS').value:(def&&def.id);
+ const info=()=>{if(!q('#dInfo'))return;const sg=exteriorSegs(srcId()),L=sg.reduce((a,w)=>a+Math.hypot(w[2]-w[0],w[3]-w[1]),0)/UM;q('#dInfo').textContent=`${sg.length} paredes exteriores · ${nf(L,2)} m de perímetro.`};
+ info();if(q('#dS'))q('#dS').onchange=info;
+ q('#dX').onclick=q('#dCan').onclick=()=>d.classList.remove('open');
+ q('#dOk').onclick=()=>{
+  pushUndo();const h=parseFloat(String(q('#dH').value).replace(',','.'));const f={id:nid(),name:q('#dN').value.trim()||N[n]||'Piso '+(n+1),h:isFinite(h)&&h>0?h:3};S.floors.push(f);
+  let msg=`${f.name} criado.`;
+  const cp=d.querySelector('input[name=dC]:checked');
+  if(cp&&cp.value==='1'){const from=srcId(),sg=exteriorSegs(from);for(const w of sg)S.walls.push({id:nid(),f:f.id,x1:w[0],y1:w[1],x2:w[2],y2:w[3]});
+   let nw=0;if(q('#dW').checked){for(const w of(S.windows||[]).filter(x=>fl(x)===from)){const mx=(w.x1+w.x2)/2,my=(w.y1+w.y2)/2;if(sg.some(g=>segD(mx,my,g[0],g[1],g[2],g[3])<0.05)){S.windows.push({id:nid(),f:f.id,x1:w.x1,y1:w.y1,x2:w.x2,y2:w.y2});nw++}}}
+   msg+=` Copiadas ${sg.length} paredes exteriores do ${fName(from)}${nw?` e ${nw} janelas`:''}. Agora desenha as divisões por dentro.`}
+  d.classList.remove('open');changed();setFloor(f.id);toast(msg);
+ };
+ setTimeout(()=>{const i=q('#dN');i.focus();i.select()},50);
+}
 
 /* ---------- medidas, material e PDF ---------- */
 const TUBE={1.5:16,2.5:20,4:25,6:25,10:32,16:32};
