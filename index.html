@@ -189,6 +189,7 @@ const fS=s=>String(s).replace('.',',');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let uid=1;const nid=()=>'i'+Date.now().toString(36)+(uid++);
 
+let anchorR='tl',anchorW='a';
 let S,undo=[],tool='select',test=false,labels=true,sel=null,tab='sel',view={x:40,y:40,z:1},drag=null,draft=null,hover=null,C={},DARK=false;
 let RT={c:{},icp:{on:true,heat:0,trip:''}},ANA=null,LIVE=null;
 const kva=()=>S.kva||6.9;
@@ -598,8 +599,18 @@ function paneSel(){
   <p class="muted" style="margin-top:8px">Para mudar o percurso, arrasta os quadrados azuis (curvas).</p>
   <div class="btns"><button id="pdel" class="danger">Apagar cabo</button></div>`;
  }
- if(sel.k==='room'){const a=Math.abs(o.x2-o.x1)/UM,b=Math.abs(o.y2-o.y1)/UM;return`<h3>Divisão</h3><div class="f"><label for="pn">Nome</label><input id="pn" value="${esc(o.name)}"></div><div class="kv"><span>Medidas</span><b>${nf(a,2)} × ${nf(b,2)} m</b><span>Área</span><b>${nf(a*b,2)} m²</b></div><div class="btns"><button id="pdel" class="danger">Apagar divisão</button></div>`}
- return`<h3>${sel.k==='wall'?'Parede':'Porta'}</h3><div class="kv"><span>Comprimento</span><b>${nf(Math.hypot(o.x2-o.x1,o.y2-o.y1)/UM,2)} m</b></div><div class="btns"><button id="pdel" class="danger">Apagar</button></div>`;
+ if(sel.k==='room'){const a=Math.abs(o.x2-o.x1)/UM,b=Math.abs(o.y2-o.y1)/UM;return`<h3>Divisão</h3><div class="f"><label for="pn">Nome</label><input id="pn" value="${esc(o.name)}"></div>
+  <div class="cr" style="grid-template-columns:1fr 1fr;margin:0 0 6px"><div class="f" style="margin:0"><label for="rw">Largura (m)</label><input id="rw" type="text" inputmode="decimal" value="${fS(+a.toFixed(2))}"></div><div class="f" style="margin:0"><label for="rh">Comprimento (m)</label><input id="rh" type="text" inputmode="decimal" value="${fS(+b.toFixed(2))}"></div></div>
+  <div class="f"><label for="ra">Manter fixo o canto</label><select id="ra">${[['tl','Superior esquerdo'],['tr','Superior direito'],['bl','Inferior esquerdo'],['br','Inferior direito']].map(([v,t])=>opt(v,anchorR,t)).join('')}</select></div>
+  <div class="kv"><span>Área</span><b>${nf(a*b,2)} m²</b><span>Perímetro</span><b>${nf(2*(a+b),2)} m</b></div>
+  <p class="muted">Escreve a medida e carrega em Enter. As divisões vizinhas não mudam — ajusta-as também se partilham parede.</p>
+  <div class="btns"><button id="pdel" class="danger">Apagar divisão</button></div>`}
+ {const L=Math.hypot(o.x2-o.x1,o.y2-o.y1)/UM,hz=Math.abs(o.y2-o.y1)<1e-9,vt=Math.abs(o.x2-o.x1)<1e-9;
+ return`<h3>${sel.k==='wall'?'Parede':'Porta'}</h3><div class="f"><label for="wl">${sel.k==='wall'?'Comprimento':'Largura da porta'} (m)</label><input id="wl" type="text" inputmode="decimal" value="${fS(+L.toFixed(2))}"></div>
+  <div class="f"><label for="wa">Manter fixo</label><select id="wa">${[['a',hz?'Ponta esquerda':vt?'Ponta de cima':'Início'],['c','Centro'],['b',hz?'Ponta direita':vt?'Ponta de baixo':'Fim']].map(([v,t])=>opt(v,anchorW,t)).join('')}</select></div>
+  <div class="kv"><span>Direção</span><b>${hz?'Horizontal':vt?'Vertical':'Inclinada'}</b></div>
+  <p class="muted">Escreve a medida e carrega em Enter.</p>
+  <div class="btns"><button id="pdel" class="danger">Apagar</button></div>`;}
 }
 function paneCirc(){
  const tot=ANA?ANA.P:0;
@@ -651,6 +662,22 @@ function bindPane(){
   if(q('#pw'))q('#pw').onchange=()=>{changed();renderPane()};
   if(q('#pa'))q('#pa').onchange=e=>{const a=APS[e.target.value];if(!a)return;pu();o.W=a[1];if(a[1])o.name=a[0];changed();renderPane()};
   if(q('#pon'))q('#pon').onchange=e=>{o.on=e.target.checked;save()};
+  const num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)&&x>0?x:null};
+  const r3=v=>Math.round(v*1000)/1000;
+  if(q('#ra'))q('#ra').onchange=e=>{anchorR=e.target.value};
+  const setRoom=()=>{const w=num(q('#rw').value),h=num(q('#rh').value);if(!w||!h){toast('Medida inválida.');renderPane();return}
+   const x1=Math.min(o.x1,o.x2),x2=Math.max(o.x1,o.x2),y1=Math.min(o.y1,o.y2),y2=Math.max(o.y1,o.y2),W2=w*UM,H2=h*UM;pushUndo();
+   if(anchorR[1]==='l'){o.x1=x1;o.x2=r3(x1+W2)}else{o.x2=x2;o.x1=r3(x2-W2)}
+   if(anchorR[0]==='t'){o.y1=y1;o.y2=r3(y1+H2)}else{o.y2=y2;o.y1=r3(y2-H2)}
+   changed();renderPane()};
+  if(q('#rw'))q('#rw').onchange=setRoom;if(q('#rh'))q('#rh').onchange=setRoom;
+  if(q('#wa'))q('#wa').onchange=e=>{anchorW=e.target.value};
+  if(q('#wl'))q('#wl').onchange=e=>{const L=num(e.target.value);if(!L){toast('Medida inválida.');renderPane();return}
+   const dx=o.x2-o.x1,dy=o.y2-o.y1,l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l,u=L*UM;pushUndo();
+   if(anchorW==='a'){o.x2=r3(o.x1+ux*u);o.y2=r3(o.y1+uy*u)}
+   else if(anchorW==='b'){o.x1=r3(o.x2-ux*u);o.y1=r3(o.y2-uy*u)}
+   else{const cx=(o.x1+o.x2)/2,cy=(o.y1+o.y2)/2;o.x1=r3(cx-ux*u/2);o.y1=r3(cy-uy*u/2);o.x2=r3(cx+ux*u/2);o.y2=r3(cy+uy*u/2)}
+   changed();renderPane()};
   if(q('#pc'))q('#pc').onchange=e=>{pu();o.c=e.target.value;changed();renderPane()};
   if(q('#ps'))q('#ps').onchange=e=>{pu();o.sec=e.target.value?+e.target.value:null;changed();renderPane()};
  }
@@ -848,7 +875,7 @@ function loop(t){const dt=clamp((t-last)/1000,0,0.1);last=t;
 requestAnimationFrame(loop);
 fbInit();
 let lt=performance.now();setInterval(()=>{const n=performance.now(),d=Math.min(0.5,(n-lt)/1000);lt=n;if(test){try{tick(d)}catch(e){console.error(e)}}},100);
-window.__P={get S(){return S},analyze,setTest,get LIVE(){return LIVE}};
+window.__P={sel:x=>select(x),get S(){return S},analyze,setTest,get LIVE(){return LIVE}};
 }
 </script>
 </body>
