@@ -477,7 +477,7 @@ function drawF(dt,cx){
    const p=cPts(k);if(!p)continue;let bi=1,bl=-1;for(let i=1;i<p.length;i++){const l=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);if(l>bl){bl=l;bi=i}}
    if(bl*G*view.z<70)continue;
    const mx=(p[bi][0]+p[bi-1][0])/2*G,my=(p[bi][1]+p[bi-1][1])/2*G,vert=Math.abs(p[bi][0]-p[bi-1][0])<0.01;
-   const t=test?(LIVE&&LIVE.cab[k.id]?nf(LIVE.cab[k.id].I,1)+' A':''):`${wiresOf(k).length}×${fS(secOf(k))} mm² · ${nf(cLen(k),1)} m`;if(!t)continue;
+   const t=test?(LIVE&&LIVE.cab[k.id]?nf(LIVE.cab[k.id].I,1)+' A':''):`${wiresOf(k).length}×${fS(secOf(k))} mm² · ${nf(cLen(k),1)} m${cVert(k)?' + '+nf(cVert(k),1)+' m ↕':''}`;if(!t)continue;
    const ci=circOf(k.c),w=c.measureText(t).width+8;
    c.save();c.translate(mx,my);if(vert)c.rotate(-Math.PI/2);c.fillStyle=C.paper;c.globalAlpha=.9;c.fillRect(-w/2,-8,w,15);c.globalAlpha=1;c.fillStyle=ci?ci.color:C.muted;c.fillText(t,0,0);c.restore();
   }
@@ -568,7 +568,7 @@ function hint(){
  else if(tool==='win')h='Arrasta ao longo de uma parede para colocar uma janela (largura = comprimento)';
  else if(tool==='cota')h='Arrasta entre dois pontos para medir — a medida fica desenhada na planta (cota)';
  else if(tool==='door')h='Arrasta ao longo de uma parede para colocar uma porta (largura = comprimento)';
- else if(tool==='cabo'){const ci=circOf(S.active);h=draft?'Toca para fazer curvas · termina tocando noutro símbolo · Esc cancela · ⌫ apaga a última curva':`Cabo do circuito “${ci?ci.name:'—'}”: toca no símbolo de partida (ex.: o quadro). Muda o circuito em “Circuitos”.`}
+ else if(tool==='cabo'){const ci=circOf(S.active);h=draft?'Toca para fazer curvas · termina tocando noutro símbolo · para ir a outro piso, toca no último ponto e muda de piso no canto · Esc cancela':`Cabo do circuito “${ci?ci.name:'—'}”: toca no símbolo de partida (ex.: o quadro). Muda o circuito em “Circuitos”.`}
  else if(OT[tool])h=OT[tool].h;
  $('#hint').textContent=h;
 }
@@ -652,7 +652,7 @@ function endPtr(ev){
  const g=snap(w);
  if(tool==='cabo'){
   const o=hitObj(w);
-  if(!draft){if(o){if(!circOf(S.active)){toast('Cria primeiro um circuito em “Circuitos”.');return}draft={a:o.id,pts:[]};hint()}else toast('Começa o cabo num símbolo (quadro, caixa, tomada…).');return}
+  if(!draft){if(o){if(!circOf(S.active)){toast('Cria primeiro um circuito em “Circuitos”.');return}draft={a:o.id,pts:[],f:S.cur};hint()}else toast('Começa o cabo num símbolo (quadro, caixa, tomada…).');return}
   if(o&&o.id!==draft.a){pushUndo();S.cables.push({id:nid(),f:S.cur,a:draft.a,b:o.id,c:S.active,pts:draft.pts,sec:null,w:autoW((objOf(draft.a)||{}).t,o.t)});const prev=o;draft=null;changed();hint();toast(`Cabo ligado a “${prev.name}”. Continua a partir de outro símbolo.`);return}
   if(o&&o.id===draft.a)return;
   draft.pts.push([g.x,g.y]);return;
@@ -705,7 +705,23 @@ function renderFloors(){
  const el=$('#floors');if(!el||!S)return;
  el.innerHTML=S.floors.map(f=>`<button data-fl="${f.id}" class="${f.id===S.cur?'on':''}">${f.k==='anexo'?'⌂ ':''}${esc(f.name)}</button>`).join('')+`<button data-fl="+" title="Acrescentar piso ou anexo" aria-label="Acrescentar piso ou anexo">+ Piso / anexo</button>`;
 }
-function setFloor(id){S.cur=id;sel=null;draft=null;renderFloors();renderPane();fit();save(false)}
+function setFloor(id){
+ let carried=null;
+ if(draft&&tool==='cabo'&&(draft.f||S.cur)!==id){
+  const from=draft.f||S.cur,ao=objOf(draft.a);
+  if(ao&&circOf(S.active)){
+   pushUndo();
+   let lp=draft.pts.length?draft.pts[draft.pts.length-1]:[ao.x+1,ao.y];
+   const pts=draft.pts.length?draft.pts.slice(0,-1):[];
+   const i=S.floors.findIndex(f=>f.id===from),j=S.floors.findIndex(f=>f.id===id),anx=S.floors[i].k==='anexo'||S.floors[j].k==='anexo';
+   let pr=S.objs.find(o=>o.t==='prumada'&&Math.abs(o.x-lp[0])<0.01&&Math.abs(o.y-lp[1])<0.01&&((fl(o)===from&&o.f2===id)||(fl(o)===id&&o.f2===from)));
+   if(!pr){pr={id:nid(),f:from,f2:id,t:'prumada',x:lp[0],y:lp[1],W:0,on:false,hv:anx?10:+(S.floors[Math.min(i,j)].h||3),name:(anx?'Ligação ':'Passagem ')+fName(from)+' ↔ '+fName(id)};S.objs.push(pr)}
+   if(pr.id!==ao.id)S.cables.push({id:nid(),f:from,a:ao.id,b:pr.id,c:S.active,pts,sec:null,w:autoW(ao.t,'prumada')});
+   carried={a:pr.id,pts:[],f:id};
+   setTimeout(()=>toast(`Criei a passagem entre ${fName(from)} e ${fName(id)}. Continua o cabo e termina na caixa de derivação.`),50);
+  }
+ }
+ S.cur=id;sel=null;draft=carried;if(carried){ANA=analyze(false);save()}renderFloors();renderPane();fit();save(false);hint()}
 $('#floors').addEventListener('click',e=>{const b=e.target.closest('[data-fl]');if(!b)return;
  if(b.dataset.fl==='+'){addFloorDialog();return}
  setFloor(b.dataset.fl)});
