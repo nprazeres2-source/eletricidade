@@ -89,6 +89,28 @@ table.ref{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
 table.ref td,table.ref th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
 table.ref td:last-child,table.ref th:last-child{text-align:right}
 #file{display:none}
+.cl label{display:block;font-size:14px;color:var(--muted);margin:10px 0 3px}
+.cl input,.cl textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px 10px;font-size:16px;font-family:inherit}
+.cl textarea{min-height:130px;font-family:ui-monospace,monospace;font-size:13px}
+.cl ol{padding-left:20px;margin:6px 0}.cl li{margin-bottom:4px}
+.cl pre{background:var(--bg);border-radius:8px;padding:10px;font-size:12.5px;overflow-x:auto;white-space:pre}
+.cl .btns{margin-top:12px}
+.cst{padding:8px 10px;border-radius:8px;margin-bottom:10px;font-size:14.5px}
+#pname{font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.pm{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;z-index:20}
+.pm.open{display:flex}
+.pmc{background:var(--panel);border-radius:14px;width:min(560px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.pmh{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.pmh h3{margin:0;font-size:20px;flex:1}
+.pml{overflow-y:auto;padding:8px 16px}
+.pr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.pr.cur{background:light-dark(#eef4fd,#18263a);margin:0 -10px;padding:10px;border-radius:8px}
+.pr .pn{font-weight:600;font-size:16px;overflow-wrap:anywhere}
+.pr small{display:block;color:var(--muted);font-size:13px}
+.pr .pb{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.pr .pb button{min-height:36px;padding:3px 10px;font-size:14px}
+.pmf{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line)}
+.prim{background:var(--sel);color:#fff;border-color:var(--sel)}
 .qd{background:light-dark(#d9dde1,#2a2f34);border-radius:10px;padding:10px;margin:6px 0 14px;display:flex;flex-wrap:wrap;gap:8px 3px;box-shadow:inset 0 2px 0 rgba(255,255,255,.3)}
 .qm{width:44px;background:#fbfbfa;color:#1c2126;border:1px solid #c5c9cd;border-radius:5px;box-shadow:0 3px 0 #aab1b8;padding:3px 2px 5px;text-align:center;cursor:pointer;font-size:11px;line-height:1.15;min-height:0;display:block}
 .qm b{display:block;font-size:13px}
@@ -119,12 +141,14 @@ table.ref td:last-child,table.ref th:last-child{text-align:right}
  <button id="bUndo" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
  <button id="bLbl" class="on" title="Mostrar etiquetas de cabos e potências">Etiquetas</button>
  <span class="sp"></span>
- <button id="bEx">Exemplo</button>
+ <button id="bCloud" title="Guardar na nuvem (Firebase)"><span id="cdot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#9aa4ab;margin-right:5px"></span>Nuvem</button>
+ <button id="bProj" title="Os teus projetos">📁 <span id="pname">Projeto</span></button>
  <button id="bExp">Exportar</button>
  <button id="bImp">Importar</button>
- <button id="bNew" class="danger">Nova planta</button>
  <input type="file" id="file" accept=".json,application/json">
 </header>
+<div class="pm" id="cm"><div class="pmc"><div class="pmh"><h3>Guardar na nuvem</h3><button id="cmX" aria-label="Fechar">✕</button></div><div class="pml" id="cml" style="padding:14px 16px"></div></div></div>
+<div class="pm" id="pm"><div class="pmc"><div class="pmh"><h3>Os meus projetos</h3><button id="pmX" aria-label="Fechar">✕</button></div><div class="pml" id="pml"></div><div class="pmf"><button class="prim" id="pNew">+ Projeto em branco</button><button id="pEx">+ A partir do exemplo T2</button><button id="pImp">Importar ficheiro</button></div></div></div>
 <div id="main">
  <nav id="tools" aria-label="Ferramentas"></nav>
  <div id="stage">
@@ -211,7 +235,15 @@ function example(){
 const ser=()=>JSON.stringify(S);
 function load(j){try{const d=typeof j==='string'?JSON.parse(j):j;if(!d||!Array.isArray(d.objs)||!Array.isArray(d.circuits))throw 0;S=Object.assign(blank(),d);RT={c:{},icp:{on:true,heat:0,trip:''}};sel=null;return true}catch(_){return false}}
 function pushUndo(s){undo.push(s||ser());if(undo.length>80)undo.shift()}
-function save(){try{localStorage.setItem('projeto_eletrico_v1',ser())}catch(_){}}
+const LK='projeto_eletrico_lista_v1',PK=id=>'projeto_eletrico_p_'+id;
+let IDX={cur:null,list:[]};
+function lsGet(k){try{return localStorage.getItem(k)}catch(_){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v);return true}catch(_){return false}}
+function saveIdx(){lsSet(LK,JSON.stringify(IDX))}
+function meta(){return IDX.list.find(p=>p.id===IDX.cur)}
+function save(bump){if(!IDX.cur)return;S.name=S.name||'Projeto';if(!lsSet(PK(IDX.cur),ser()))toast('Não foi possível gravar (memória do navegador cheia?).');const m=meta();if(m){m.name=S.name;if(bump!==false){m.upd=Date.now();push(IDX.cur)}m.nO=S.objs.length;m.nC=S.circuits.length;saveIdx()}const pn=document.getElementById('pname');if(pn)pn.textContent=S.name}
+function newProject(data,name){const id=nid();S=data;S.name=name;if(!circOf(S.active))S.active=S.circuits[0]?S.circuits[0].id:null;IDX.list.unshift({id,name,upd:Date.now()});IDX.cur=id;undo=[];sel=null;RT={c:{},icp:{on:true,heat:0,trip:''}};changed();fit();renderPane();if(test)setTest(false)}
+function openProject(id){const raw=lsGet(PK(id));if(!raw||!load(raw)){toast('Não consegui abrir esse projeto.');return}const m=IDX.list.find(p=>p.id===id);S.name=S.name||(m&&m.name)||'Projeto';IDX.cur=id;saveIdx();undo=[];if(!circOf(S.active))S.active=S.circuits[0]?S.circuits[0].id:null;if(test)setTest(false);ANA=analyze(false);fit();renderPane();$('#pname').textContent=S.name}
 function changed(){ANA=analyze(false);save();refreshPane(true)}
 function doUndo(){if(!undo.length)return;load(undo.pop());changed();renderPane()}
 const rt=id=>RT.c[id]||(RT.c[id]={on:true,heat:0,trip:''});
@@ -670,20 +702,142 @@ function tick(dt){
 $('#bUndo').onclick=doUndo;
 $('#bLbl').onclick=()=>{labels=!labels;$('#bLbl').classList.toggle('on',labels)};
 function confirmBox(msg,fn){const P=$('#pane');tab='sel';sel=null;renderPane();P.insertAdjacentHTML('afterbegin',`<div class="iss w" style="margin-bottom:12px">${msg}<div class="btns" style="margin-top:8px"><button id="cy">Sim</button><button id="cn">Cancelar</button></div></div>`);$('#cy').onclick=()=>{fn();renderPane()};$('#cn').onclick=()=>renderPane()}
-$('#bEx').onclick=()=>confirmBox('Carregar o exemplo (casa T2)? A planta atual fica no “Desfazer”.',()=>{pushUndo();S=example();changed();fit()});
-$('#bNew').onclick=()=>confirmBox('Começar uma planta nova em branco? A atual fica no “Desfazer”.',()=>{pushUndo();S=blank();S.active=S.circuits[0].id;changed();fit()});
-$('#bExp').onclick=()=>{const data=ser();try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='projeto-eletrico.json';document.body.append(a);a.click();a.remove()}catch(_){}
+const PM=$('#pm');
+const fD=t=>t?new Date(t).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+function uniq(n){let x=n,i=2;while(IDX.list.some(p=>p.name===x))x=n+' ('+(i++)+')';return x}
+function renderPM(){
+ $('#pml').innerHTML=IDX.list.map(p=>`<div class="pr ${p.id===IDX.cur?'cur':''}" data-p="${p.id}"><div><div class="pn">${esc(p.name)}</div><small>${p.id===IDX.cur?'Aberto agora · ':''}${fD(p.upd)}${p.nO!==undefined?' · '+p.nO+' pontos · '+p.nC+' disjuntores':''}</small></div>
+ <div class="pb">${p.id===IDX.cur?'':'<button data-a="open" class="prim">Abrir</button>'}<button data-a="ren">Renomear</button><button data-a="dup">Duplicar</button><button data-a="del" class="danger">Apagar</button></div></div>`).join('')||'<p class="muted">Ainda não tens projetos.</p>';
+}
+$('#bProj').onclick=()=>{renderPM();PM.classList.add('open')};
+$('#pmX').onclick=()=>PM.classList.remove('open');
+PM.addEventListener('click',e=>{if(e.target===PM)PM.classList.remove('open')});
+$('#pml').addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;const row=b.closest('[data-p]'),id=row.dataset.p,m=IDX.list.find(p=>p.id===id),a=b.dataset.a;
+ if(a==='open'){openProject(id);PM.classList.remove('open');return}
+ if(a==='ren'){const pn=row.querySelector('.pn');pn.innerHTML=`<input value="${esc(m.name)}" style="width:100%;min-height:38px;font-size:16px;border:1px solid var(--line);border-radius:7px;padding:3px 8px;background:var(--bg);color:var(--ink)">`;const inp=pn.querySelector('input');inp.focus();inp.select();
+  const done=()=>{const v=inp.value.trim()||m.name;m.name=v;if(id===IDX.cur){S.name=v;save()}else{const raw=lsGet(PK(id));if(raw){try{const d=JSON.parse(raw);d.name=v;lsSet(PK(id),JSON.stringify(d))}catch(_){}}m.upd=Date.now();saveIdx();push(id)}renderPM()};
+  inp.onkeydown=ev=>{if(ev.key==='Enter')done();if(ev.key==='Escape')renderPM()};inp.onblur=done;return}
+ if(a==='dup'){if(id===IDX.cur)save();const raw=lsGet(PK(id));if(!raw)return;const nid2=nid(),name=uniq(m.name+' (cópia)');let d;try{d=JSON.parse(raw)}catch(_){return}d.name=name;lsSet(PK(nid2),JSON.stringify(d));IDX.list.unshift({id:nid2,name,upd:Date.now(),nO:m.nO,nC:m.nC});saveIdx();push(nid2);renderPM();toast('Projeto duplicado.');return}
+ if(a==='del'){if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Confirmar?';setTimeout(()=>{if(b.isConnected){b.dataset.c='';b.textContent='Apagar'}},3000);return}
+  try{localStorage.removeItem(PK(id))}catch(_){}IDX.list=IDX.list.filter(p=>p.id!==id);pushDel(id);
+  if(id===IDX.cur){if(IDX.list.length)openProject(IDX.list[0].id);else newProject(blankP(),'Projeto 1')}saveIdx();renderPM();toast('Projeto apagado.')}
+});
+function blankP(){const b=blank();b.active=b.circuits[0].id;return b}
+$('#pNew').onclick=()=>{save();newProject(blankP(),uniq('Projeto '+(IDX.list.length+1)));PM.classList.remove('open');toast('Projeto novo criado. Começa por desenhar as divisões.')};
+$('#pEx').onclick=()=>{save();newProject(example(),uniq('Exemplo T2'));PM.classList.remove('open')};
+$('#pImp').onclick=()=>{PM.classList.remove('open');$('#file').click()};
+$('#bExp').onclick=()=>{const data=ser();try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=(S.name||'projeto-eletrico').replace(/[^\wÀ-ÿ -]+/g,'').trim().replace(/\s+/g,'-')+'.json';document.body.append(a);a.click();a.remove()}catch(_){}
  if(navigator.clipboard)navigator.clipboard.writeText(data).then(()=>toast('Projeto exportado (e copiado para a área de transferência).'),()=>toast('Projeto exportado.'))};
 $('#bImp').onclick=()=>$('#file').click();
-$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text(),b=ser();if(load(t)){pushUndo(b);changed();fit();renderPane();toast('Projeto importado.')}else toast('Ficheiro inválido.');e.target.value=''};
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();const keep=S;save();if(load(t)){const d=S;S=keep;newProject(d,uniq(d.name||f.name.replace(/\.json$/i,'')||'Importado'));toast('Projeto importado como novo projeto.')}else{S=keep;toast('Ficheiro inválido.')}e.target.value=''};
+
+
+/* ---------- nuvem (Firebase) ---------- */
+const FB_EMBED=null; // opcional: colar aqui o firebaseConfig do projeto preven-refor
+const FBV='10.12.2';
+const FB={st:'off',msg:'',user:null,auth:null,db:null,unsub:null,tm:{}};
+function fbCfg(){if(FB_EMBED)return FB_EMBED;try{return JSON.parse(lsGet('pe_fbcfg'))}catch(_){return null}}
+function parseCfg(t){const o={};for(const k of['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId','measurementId']){const m=new RegExp('["\']?'+k+'["\']?\\s*[:=]\\s*["\']([^"\']+)["\']').exec(t);if(m)o[k]=m[1]}return o.apiKey&&o.projectId?o:null}
+function setSt(st,msg){FB.st=st;FB.msg=msg||'';const c={off:'#9aa4ab',out:'#9aa4ab',wait:C.warm||'#e0a800',sync:C.warm||'#e0a800',ok:C.ok||'#1f9d55',err:C.bad||'#d62f2f'}[st];const d=$('#cdot');if(d)d.style.background=c;if($('#cm').classList.contains('open'))renderCloud()}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('não consegui carregar o Firebase (sem internet?)'));document.head.append(s)})}
+async function fbInit(){
+ const cfg=fbCfg();if(!cfg){setSt('off');return}if(FB.auth)return;setSt('wait');
+ try{
+  const lib=n=>[`https://www.gstatic.com/firebasejs/${FBV}/firebase-${n}-compat.js`,`https://cdn.jsdelivr.net/npm/firebase@${FBV}/firebase-${n}-compat.js`];
+  const have={app:()=>!!window.firebase,auth:()=>!!(window.firebase&&firebase.auth),firestore:()=>!!(window.firebase&&firebase.firestore)};
+  for(const n of['app','auth','firestore']){if(have[n]())continue;const[a,b]=lib(n);try{await loadScript(a)}catch(_){await loadScript(b)}}
+  if(!firebase.apps.length)firebase.initializeApp(cfg);
+  FB.auth=firebase.auth();FB.db=firebase.firestore();
+  FB.auth.onAuthStateChanged(u=>{FB.user=u;if(FB.unsub){FB.unsub();FB.unsub=null}if(u)startSync();else setSt('out')});
+ }catch(e){setSt('err',e.message)}
+}
+const col=()=>FB.db.collection('projetos_eletricos').doc(FB.user.uid).collection('projetos');
+function push(id){
+ if(!FB.user||!FB.db)return;clearTimeout(FB.tm[id]);
+ FB.tm[id]=setTimeout(async()=>{
+  const raw=lsGet(PK(id)),m=IDX.list.find(p=>p.id===id);if(!raw||!m)return;
+  if(raw.length>900000){setSt('err',`O projeto “${m.name}” é grande demais para a nuvem.`);return}
+  setSt('sync');
+  try{await col().doc(id).set({name:m.name,upd:m.upd||Date.now(),nO:m.nO||0,nC:m.nC||0,data:raw});m.sync=true;m.owner=FB.user.uid;saveIdx();setSt('ok')}
+  catch(e){setSt('err',e.code==='permission-denied'?'Sem permissão: falta acrescentar a regra do Firestore (vê abaixo).':e.message)}
+ },1200);
+}
+function pushDel(id){if(FB.user&&FB.db)col().doc(id).delete().catch(e=>setSt('err',e.message))}
+function startSync(){
+ setSt('sync');
+ FB.unsub=col().onSnapshot({includeMetadataChanges:false},snap=>{
+  const uid=FB.user.uid,remote=new Map();snap.forEach(d=>remote.set(d.id,d.data()));
+  let cur=false,removedCur=false;
+  for(const[id,r]of remote){
+   const m=IDX.list.find(p=>p.id===id);
+   if(!m||(r.upd||0)>(m.upd||0)){
+    if(typeof r.data!=='string')continue;lsSet(PK(id),r.data);const mm=m||{id};Object.assign(mm,{name:r.name,upd:r.upd,nO:r.nO,nC:r.nC,sync:true,owner:uid});if(!m)IDX.list.push(mm);if(id===IDX.cur)cur=true;
+   }else{m.sync=true;m.owner=uid;if((m.upd||0)>(r.upd||0))push(id)}
+  }
+  for(const m of[...IDX.list]){
+   if(remote.has(m.id))continue;
+   if(m.sync&&m.owner===uid&&!snap.metadata.fromCache){try{localStorage.removeItem(PK(m.id))}catch(_){}IDX.list=IDX.list.filter(p=>p!==m);if(m.id===IDX.cur)removedCur=true}
+   else push(m.id);
+  }
+  IDX.list.sort((a,b)=>(b.upd||0)-(a.upd||0));saveIdx();
+  if(removedCur){if(IDX.list.length)openProject(IDX.list[0].id);else newProject(blankP(),'Projeto 1');toast('O projeto aberto foi apagado noutro aparelho.')}
+  else if(cur&&!drag){const raw=lsGet(PK(IDX.cur));if(raw&&load(raw)){if(!circOf(S.active))S.active=S.circuits[0]?S.circuits[0].id:null;ANA=analyze(false);renderPane();$('#pname').textContent=S.name;toast('Projeto atualizado a partir de outro aparelho.')}}
+  if(PM.classList.contains('open'))renderPM();
+  setSt('ok');
+ },e=>setSt('err',e.code==='permission-denied'?'Sem permissão: falta acrescentar a regra do Firestore (vê abaixo).':e.message));
+}
+const RULE=`match /projetos_eletricos/{uid}/projetos/{pid} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+}`;
+const CM=$('#cm');
+function renderCloud(){
+ const cfg=fbCfg(),L=$('#cml');let h='<div class="cl">';
+ const st={off:'',out:'',wait:'A ligar…',sync:'A sincronizar…',ok:'✓ Sincronizado',err:'Erro: '+esc(FB.msg)}[FB.st];
+ if(st)h+=`<div class="cst ${FB.st==='err'?'iss e':FB.st==='ok'?'iss ok':'iss w'}">${st}</div>`;
+ if(!cfg){
+  h+=`<p>Liga a app ao projeto Firebase <b>preven-refor</b> para teres os projetos iguais no telemóvel, no tablet e no computador.</p>
+  <ol><li>Abre a consola do Firebase e entra no projeto <b>preven-refor</b>.</li><li>⚙ <b>Definições do projeto</b> → <b>As suas apps</b> → app Web → <b>Configuração</b>.</li><li>Copia o bloco <code>firebaseConfig</code> e cola aqui.</li></ol>
+  <label for="cfgT">firebaseConfig</label><textarea id="cfgT" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;preven-refor&quot;, … };"></textarea>
+  <div class="btns"><button class="prim" id="cfgOk">Guardar configuração</button></div>`;
+ }else if(FB.user){
+  h+=`<p>Ligado como <b>${esc(FB.user.email||'')}</b> ao projeto <b>${esc(cfg.projectId)}</b>. Todos os teus projetos são guardados na nuvem e aparecem nos aparelhos onde entrares com esta conta.</p>
+  <div class="btns"><button id="cSync">Sincronizar agora</button><button id="cOut">Sair</button></div>`;
+ }else if(FB.auth){
+  h+=`<p>Entra com a mesma conta que usas na app Prevenções e Reforços (projeto <b>${esc(cfg.projectId)}</b>).</p>
+  <label for="cE">Email</label><input id="cE" type="email" autocomplete="username">
+  <label for="cP">Palavra-passe</label><input id="cP" type="password" autocomplete="current-password">
+  <div class="btns"><button class="prim" id="cIn">Entrar</button><button id="cNew">Criar conta</button><button id="cRst">Esqueci-me da palavra-passe</button></div>`;
+ }else h+=`<div class="btns"><button id="cRetry">Tentar ligar de novo</button></div>`;
+ if(cfg)h+=`<h3 style="margin-top:18px;font-size:16px">Regra do Firestore (uma vez)</h3><p class="muted">No projeto ${esc(cfg.projectId)} → Firestore Database → Regras, acrescenta dentro de <code>match /databases/{database}/documents { … }</code>, sem apagar as regras da app das Prevenções:</p><pre>${esc(RULE)}</pre><div class="btns"><button id="cRule">Copiar regra</button>${FB_EMBED?'':'<button id="cCfg" class="danger">Mudar configuração</button>'}</div>`;
+ h+=`<p class="muted" style="margin-top:14px">A nuvem funciona na app publicada no GitHub Pages ou no ficheiro aberto no navegador. Dentro do Claude a ligação ao Firebase é bloqueada.</p></div>`;
+ L.innerHTML=h;
+ const q=s=>L.querySelector(s),err=e=>{const m={'auth/invalid-credential':'Email ou palavra-passe errados.','auth/wrong-password':'Palavra-passe errada.','auth/user-not-found':'Não existe conta com este email.','auth/email-already-in-use':'Já existe uma conta com este email — usa Entrar.','auth/weak-password':'A palavra-passe tem de ter pelo menos 6 caracteres.','auth/invalid-email':'Email inválido.','auth/operation-not-allowed':'O login por email não está ativo neste projeto Firebase.'}[e.code];setSt('err',m||e.message)};
+ if(q('#cfgOk'))q('#cfgOk').onclick=()=>{const c=parseCfg(q('#cfgT').value);if(!c){toast('Não encontrei apiKey e projectId no texto colado.');return}lsSet('pe_fbcfg',JSON.stringify(c));fbInit()};
+ if(q('#cIn'))q('#cIn').onclick=()=>FB.auth.signInWithEmailAndPassword(q('#cE').value.trim(),q('#cP').value).catch(err);
+ if(q('#cNew'))q('#cNew').onclick=()=>FB.auth.createUserWithEmailAndPassword(q('#cE').value.trim(),q('#cP').value).catch(err);
+ if(q('#cRst'))q('#cRst').onclick=()=>{const e=q('#cE').value.trim();if(!e){toast('Escreve primeiro o teu email.');return}FB.auth.sendPasswordResetEmail(e).then(()=>toast('Enviei um email para repores a palavra-passe.'),err)};
+ if(q('#cOut'))q('#cOut').onclick=()=>FB.auth.signOut();
+ if(q('#cSync'))q('#cSync').onclick=()=>{save(false);for(const m of IDX.list)push(m.id);if(FB.unsub){FB.unsub();FB.unsub=null}startSync()};
+ if(q('#cRetry'))q('#cRetry').onclick=fbInit;
+ if(q('#cRule'))q('#cRule').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(RULE).then(()=>toast('Regra copiada.'),()=>{})};
+ if(q('#cCfg'))q('#cCfg').onclick=()=>{try{localStorage.removeItem('pe_fbcfg')}catch(_){}toast('Configuração removida. Recarrega a página para ligar a outro projeto.');setSt('off')};
+}
+$('#bCloud').onclick=()=>{renderCloud();CM.classList.add('open')};
+$('#cmX').onclick=()=>CM.classList.remove('open');
+CM.addEventListener('click',e=>{if(e.target===CM)CM.classList.remove('open')});
 
 /* ---------- arranque ---------- */
 readColors();
 const rec=()=>{readColors();buildTools()};
 new MutationObserver(rec).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',rec);
-let saved=null;try{saved=localStorage.getItem('projeto_eletrico_v1')}catch(_){}
-if(!(saved&&load(saved)))S=example();
+try{const ix=JSON.parse(lsGet(LK));if(ix&&Array.isArray(ix.list))IDX=ix}catch(_){}
+let opened=false;
+if(IDX.cur&&lsGet(PK(IDX.cur))&&load(lsGet(PK(IDX.cur))))opened=true;
+else if(IDX.list.length&&lsGet(PK(IDX.list[0].id))&&load(lsGet(PK(IDX.list[0].id)))){IDX.cur=IDX.list[0].id;opened=true}
+if(!opened){const old=lsGet('projeto_eletrico_v1');const id=nid();if(!(old&&load(old)))S=example();S.name=S.name||(old?'O meu projeto':'Exemplo T2');IDX={cur:id,list:[{id,name:S.name,upd:Date.now()}]};}
+const mm=meta();S.name=S.name||(mm&&mm.name)||'Projeto';$('#pname').textContent=S.name;save(false);
 if(!circOf(S.active))S.active=S.circuits[0]?S.circuits[0].id:null;
 ANA=analyze(false);
 resize();new ResizeObserver(resize).observe($('#stage'));
@@ -692,6 +846,7 @@ let last=performance.now(),acc=0;
 function loop(t){const dt=clamp((t-last)/1000,0,0.1);last=t;
  draw(dt);requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
+fbInit();
 let lt=performance.now();setInterval(()=>{const n=performance.now(),d=Math.min(0.5,(n-lt)/1000);lt=n;if(test){try{tick(d)}catch(e){console.error(e)}}},100);
 window.__P={get S(){return S},analyze,setTest,get LIVE(){return LIVE}};
 }
