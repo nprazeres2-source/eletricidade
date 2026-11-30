@@ -222,6 +222,12 @@ const pCircs=q=>S.circuits.filter(k=>(k.q||null)===(q||null));
 const cLabel=k=>(k.q?qpCode(k.q)+'·':'')+'D'+(pCircs(k.q).indexOf(k)+1);
 const panelName=q=>q?((S.objs.find(o=>o.id===q)||{}).name||'Quadro parcial'):'Quadro geral';
 let PSEL=null;
+const RCD0={on:true,mA:30,In:40};
+function rcdOf(q){if(q){const o=S.objs.find(x=>x.id===q);return Object.assign({},RCD0,(o&&o.rcd)||{})}return Object.assign({},RCD0,S.rcd||{})}
+function setRcd(q,patch){if(q){const o=S.objs.find(x=>x.id===q);if(o)o.rcd=Object.assign(rcdOf(q),patch)}else S.rcd=Object.assign(rcdOf(null),patch)}
+const rcdKey=q=>q||'QG';
+function feederOf(q,A){A=A||ANA;if(!q||!A||!A.T)return null;return S.circuits.find(f=>f.q!==q&&A.T[f.id]&&A.T[f.id].seen.has(q))||null}
+function rcdChain(q,A){const out=[];let cur=q,guard=0;while(guard++<10){out.push({q:cur,r:rcdOf(cur)});if(!cur)break;const f=feederOf(cur,A);if(!f){out.unfed=true;break}cur=f.q||null}return out}
 function autoW(ta,tb){const has=t=>ta===t||tb===t;if(has('interruptor')&&has('luz'))return['preto','azul','va'];if(has('interruptor'))return['castanho','preto','va'];return['castanho','azul','va']}
 function example(){
  const s=blank();s.circuits=[];
@@ -355,7 +361,7 @@ function analyze(live){
  }
  R.T=T;
  const enM={};
- const en=k=>{if(!live)return true;if(k.id in enM)return enM[k.id];enM[k.id]=false;let e=rt(k.id).on&&mains();if(e&&k.q)e=S.circuits.some(f=>f.id!==k.id&&T[f.id]&&T[f.id].seen.has(k.q)&&en(f));return enM[k.id]=e};
+ const en=k=>{if(!live)return true;if(k.id in enM)return enM[k.id];enM[k.id]=false;let e=rt(k.id).on&&mains()&&!(rcdOf(k.q||null).on&&RT.rcd&&RT.rcd[rcdKey(k.q)]===false);if(e&&k.q)e=S.circuits.some(f=>f.id!==k.id&&T[f.id]&&T[f.id].seen.has(k.q)&&en(f));return enM[k.id]=e};
  const PM={},busy=new Set();
  const panelP=qid=>S.circuits.filter(k=>k.q===qid).reduce((a,k)=>a+circP(k),0);
  function circP(k){
@@ -400,6 +406,10 @@ function analyze(live){
   if(r.I>k.In)E(r.iss,'w',`Com tudo ligado pede ${nf(r.I,1)} A: o disjuntor de ${k.In} A vai disparar. Divide o circuito ou aumenta cabo e disjuntor.`);
   if(r.dU>K.lim)E(r.iss,'w',`Queda de tensão de ${nf(r.dU,2)} % — acima dos ${K.lim} % recomendados para ${K.n.toLowerCase()}.`);
   if(r.minSec<K.min)E(r.iss,'w',`Circuitos de ${K.n.toLowerCase()} devem usar pelo menos ${fS(K.min)} mm².`);
+  {const ch=rcdChain(k.q||null,{T});const has30=ch.some(x=>x.r.on&&x.r.mA<=30),ups=ch.filter(x=>x.r.on);
+   if(!has30&&(k.kind==='tom'||r.nT>0))E(r.iss,'e','Sem proteção diferencial de 30 mA: obrigatória em circuitos de tomadas (proteção das pessoas contra choques).');
+   else if(!ups.length)E(r.iss,'w','Circuito sem nenhum interruptor diferencial a montante.');
+   if(k.q&&ch[0].r.on&&ch.slice(1).some(x=>x.r.on&&x.r.mA<=ch[0].r.mA))E(r.iss,'w',`Dois diferenciais de ${ch[0].r.mA} mA em série (${esc(panelName(k.q))} e quadro de cima): numa fuga podem disparar os dois. Usa 300 mA em cima, ou tira um deles.`)}
   if(r.nT>8)E(r.iss,'w',`${r.nT} tomadas neste circuito — recomenda-se no máximo 8.`);
   if(r.loop)E(r.iss,'w','Há cabos a fechar um anel neste circuito — confirma as ligações.');
   // sugestão
@@ -409,6 +419,7 @@ function analyze(live){
  }
  for(const o of S.objs){
   if(o.t==='quadro')continue;const ro=R.obj[o.id];
+  if(o.t==='qp'){const rc=rcdOf(o.id),Ip=S.circuits.filter(k=>k.q===o.id).reduce((a,k)=>a+R.circ[k.id].I,0);if(rc.on&&Ip>rc.In)E(R.glob,'w',`Diferencial de ${rc.In} A do “${esc(o.name)}” abaixo da corrente total dos seus circuitos (${nf(Ip,1)} A).`)}
   if(o.t==='qp'&&!(o.id in R.fed))E(R.glob,'e',`Quadro parcial “${esc(o.name)}” não está alimentado: liga-o ao quadro geral com um cabo de um circuito de alimentação.`);
   if(!ro.circs.size)E(R.glob,'w',`“${esc(o.name)}” não tem nenhum cabo ligado.`);
   else if(ro.circs.size>1&&o.t!=='caixa'&&o.t!=='prumada'&&o.t!=='qp')E(R.glob,'e',`“${esc(o.name)}” está ligado a ${ro.circs.size} circuitos diferentes.`);
@@ -834,7 +845,9 @@ function paneCirc(){
  <div class="f"><label>Quadro</label><div style="display:flex;flex-wrap:wrap;gap:6px">${[null,...QPs.map(o=>o.id)].map(id=>`<button data-psel="${id||''}" class="${(id||null)===PSEL?'prim':''}" style="min-height:36px;padding:3px 11px">${id?qpCode(id)+' · '+esc(panelName(id)):'Quadro geral'}</button>`).join('')}</div>${QPs.length?'':'<p class="muted" style="margin:6px 0 0;font-size:13.5px">Para um quadro parcial, coloca-o na planta com a ferramenta “Quadro parcial”.</p>'}</div>
  ${PSEL?`<div class="iss r" style="margin-bottom:10px">${(()=>{const fd=ANA&&S.circuits.find(f=>ANA.T&&ANA.T[f.id]&&ANA.T[f.id].seen.has(PSEL)&&f.q!==PSEL);return fd?`Alimentado pelo disjuntor ${cLabel(fd)} “${esc(fd.name)}” (C${fd.In} · ${fS(fd.sec)} mm²) do ${esc(panelName(fd.q))}.`:'Ainda não está alimentado: no quadro de cima, cria um disjuntor de alimentação e traça um cabo desse circuito até este quadro parcial.'})()}</div>`:''}
  <div class="f"><label for="nDis">Número de disjuntores ${PSEL?'neste quadro parcial':'no quadro geral'}</label><div class="cnum"><button id="nMinus" aria-label="Menos um disjuntor">−</button><input id="nDis" type="number" min="1" max="30" value="${PC.length}"><button id="nPlus" aria-label="Mais um disjuntor">+</button></div></div>
- <div class="qd" aria-label="Quadro elétrico"><div class="qm rcd ${test&&!RT.icp.on?'off trip':''}" title="Interruptor diferencial"><b>ID 40 A</b>30 mA<div style="display:flex;gap:4px;justify-content:center"><div class="lv"></div><div class="lv"></div></div>Diferencial</div>
+ <div class="f"><label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="rOn" ${rcdOf(PSEL).on?'checked':''} style="width:20px;min-height:20px"> Com interruptor diferencial neste quadro</label>
+ ${rcdOf(PSEL).on?`<div class="cr" style="grid-template-columns:1fr 1fr"><select id="rMa" aria-label="Sensibilidade">${[30,300].map(v=>opt(v,rcdOf(PSEL).mA,v+' mA'+(v===30?' (pessoas)':' (incêndio)'))).join('')}</select><select id="rIn" aria-label="Calibre do diferencial">${[25,40,63].map(v=>opt(v,rcdOf(PSEL).In,v+' A')).join('')}</select></div>`:`<p class="muted" style="margin:4px 0 0;font-size:13.5px">${PSEL?'Os circuitos deste quadro ficam protegidos só pelo diferencial do quadro de cima (se existir).':'Atenção: os circuitos de tomadas precisam de diferencial de 30 mA.'}</p>`}</div>
+ <div class="qd" aria-label="Quadro elétrico">${(()=>{const rc=rcdOf(PSEL),off=test&&(RT.rcd&&RT.rcd[rcdKey(PSEL)]===false);return rc.on?`<button class="qm rcd ${off?'off':''}" data-rcdt="1" title="Interruptor diferencial${test?' — toca para ligar/desligar':''}"><b>ID ${rc.In} A</b>${rc.mA} mA<div style="display:flex;gap:4px;justify-content:center"><div class="lv"></div><div class="lv"></div></div>Diferencial</button>`:`<div class="qm rcd" style="opacity:.55;border-style:dashed;cursor:default;display:flex;align-items:center;justify-content:center;min-height:96px;font-size:12px">Sem diferencial</div>`})()}
  ${PC.map((k,i)=>{const R=rt(k.id);return`<button class="qm ${k.id===S.active?'act':''} ${test&&!R.on?'off':''} ${test&&R.trip?'trip':''}" data-qm="${k.id}" title="${esc(k.name)}"><div class="st" style="background:${k.color}"></div><b>C${k.In}</b>${fS(k.sec)}<div class="lv"></div>D${i+1}</button>`}).join('')}</div>
  <div class="f"><label for="gd">Subidas/descidas acrescentadas a cada cabo (m)</label><input id="gd" type="number" min="0" step="0.5" value="${+S.desc||0}"></div>
  <div class="f"><label for="gm">Margem de cabo e tubo na lista de material (%)</label><input id="gm" type="number" min="0" step="5" value="${S.margin===undefined?10:S.margin}"></div>
@@ -932,6 +945,10 @@ function bindPane(){
   if(q('#nDis'))q('#nDis').onchange=e=>setN(+e.target.value);
   if(q('#nMinus'))q('#nMinus').onclick=()=>setN(pCircs(PSEL).length-1);
   if(q('#nPlus'))q('#nPlus').onclick=()=>setN(pCircs(PSEL).length+1);
+  if(q('#rOn'))q('#rOn').onchange=e=>{pu();setRcd(PSEL,{on:e.target.checked});changed();renderPane()};
+  if(q('#rMa'))q('#rMa').onchange=e=>{pu();setRcd(PSEL,{mA:+e.target.value});changed();renderPane()};
+  if(q('#rIn'))q('#rIn').onchange=e=>{pu();setRcd(PSEL,{In:+e.target.value});changed();renderPane()};
+  P.querySelectorAll('[data-rcdt]').forEach(b=>b.onclick=()=>{if(!test)return;RT.rcd=RT.rcd||{};const k2=rcdKey(PSEL);RT.rcd[k2]=RT.rcd[k2]===false;renderPane()});
   P.querySelectorAll('[data-psel]').forEach(b=>b.onclick=()=>{PSEL=b.dataset.psel||null;const pc=pCircs(PSEL);if(pc.length&&!pc.some(k=>k.id===S.active)){S.active=pc[0].id;save()}renderPane();hint()});
   P.querySelectorAll('[data-qm]').forEach(b=>b.onclick=()=>{const id=b.dataset.qm;if(test){const R=rt(id);R.on=!R.on;R.trip='';R.heat=0}else{S.active=id;save();hint()}renderPane();const card=P.querySelector(`.circ[data-id="${id}"]`);if(card)card.scrollIntoView({block:'nearest',behavior:'smooth'})});
   if(q('#addC'))q('#addC').onclick=()=>{pushUndo();const k=mkC('Disjuntor '+(pCircs(PSEL).length+1),16,2.5,'tom',S.circuits.length,PSEL);S.circuits.push(k);S.active=k.id;changed();renderPane();hint()};
@@ -1071,7 +1088,8 @@ function material(){
  const n=S.circuits.length,mods=m=>{const need=Math.ceil((m+2)*1.2);return[8,12,18,24,36,48,72].find(v=>v>=need)||need};
  if(S.objs.some(o=>o.t==='quadro')||n)R.push([`Quadro geral de ${mods(pCircs(null).length)} módulos`,1,'un']);
  for(const o of qps())R.push([`Quadro parcial “${o.name}” de ${mods(pCircs(o.id).length)} módulos`,1,'un']);
- const nd=(pCircs(null).length?1:0)+qps().filter(o=>pCircs(o.id).length).length;if(nd)R.push(['Interruptor diferencial 40 A / 30 mA',nd,'un']);
+ {const byR={};for(const q of[null,...qps().map(o=>o.id)]){if(q&&!pCircs(q).length)continue;if(!q&&!pCircs(null).length)continue;const rc=rcdOf(q);if(!rc.on)continue;const k2=`Interruptor diferencial ${rc.In} A / ${rc.mA} mA`;byR[k2]=(byR[k2]||0)+1}for(const k2 of Object.keys(byR))R.push([k2,byR[k2],'un'])}
+
  const byIn={};for(const k of S.circuits)byIn[k.In]=(byIn[k.In]||0)+1;
  for(const In of Object.keys(byIn).sort((a,b)=>a-b))R.push([`Disjuntor C${In} (1P+N)`,byIn[In],'un']);
  const add=(t,l)=>{const q=cnt(t);if(q)R.push([l,q,'un'])};
