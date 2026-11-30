@@ -90,6 +90,10 @@ table.ref{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
 table.ref td,table.ref th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
 table.ref td:last-child,table.ref th:last-child{text-align:right}
 #file{display:none}
+.tabs .cnt[hidden]{display:none}
+#floors{position:absolute;left:10px;top:10px;display:flex;gap:4px;flex-wrap:wrap;max-width:calc(100% - 70px)}
+#floors button{min-height:36px;padding:3px 11px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+#floors button.on{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:600}
 #rep{display:none}
 @media print{body.print{display:block;overflow:visible;height:auto;background:#fff;color:#000}body.print>*:not(#rep){display:none!important}body.print #rep{display:block;font:11pt/1.35 Barlow,Arial,sans-serif}
  #rep h1{font-size:18pt;margin:0 0 4pt}#rep h2{font-size:13pt;margin:14pt 0 5pt;break-after:avoid}#rep img{width:100%;max-height:170mm;object-fit:contain;border:1px solid #ccc}
@@ -156,11 +160,12 @@ table.ref td:last-child,table.ref th:last-child{text-align:right}
 </header>
 <div id="rep"></div>
 <div class="pm" id="cm"><div class="pmc"><div class="pmh"><h3>Guardar na nuvem</h3><button id="cmX" aria-label="Fechar">✕</button></div><div class="pml" id="cml" style="padding:14px 16px"></div></div></div>
-<div class="pm" id="pm"><div class="pmc"><div class="pmh"><h3>Os meus projetos</h3><button id="pmX" aria-label="Fechar">✕</button></div><div class="pml" id="pml"></div><div class="pmf"><button class="prim" id="pNew">+ Projeto em branco</button><button id="pEx">+ A partir do exemplo T2</button><button id="pImp">Importar ficheiro</button></div></div></div>
+<div class="pm" id="pm"><div class="pmc"><div class="pmh"><h3>Os meus projetos</h3><button id="pmX" aria-label="Fechar">✕</button></div><div class="pml" id="pml"></div><div class="pmf"><button class="prim" id="pNew">+ Projeto em branco</button><button id="pEx">+ Exemplo T2</button><button id="pEx2">+ Exemplo moradia 2 pisos</button><button id="pImp">Importar ficheiro</button></div></div></div>
 <div id="main">
  <nav id="tools" aria-label="Ferramentas"></nav>
  <div id="stage">
   <canvas id="cv"></canvas>
+  <div id="floors"></div>
   <div id="zoom"><button id="zIn" aria-label="Aproximar">+</button><button id="zOut" aria-label="Afastar">−</button><button id="zFit" aria-label="Ajustar">⤢</button></div>
   <div id="toast"></div><div id="hint"></div>
  </div>
@@ -186,10 +191,11 @@ const OT={
  tomada:{n:'Tomada',load:1,W:0,h:'Toca para colocar uma tomada — depois escolhe o aparelho ligado'},
  especial:{n:'Tomada especial',load:1,W:3000,h:'Toca para colocar uma tomada de forno, placa ou máquina'},
  fixo:{n:'Aparelho fixo',load:1,W:1500,h:'Toca para colocar um aparelho fixo (termoacumulador, ar condicionado…)'},
- caixa:{n:'Caixa de derivação',h:'Toca para colocar uma caixa de derivação (para ramificar cabos)'}
+ caixa:{n:'Caixa de derivação',h:'Toca para colocar uma caixa de derivação (para ramificar cabos)'},
+ prumada:{n:'Passagem entre pisos',h:'Toca para colocar a passagem vertical de cabos (tubo/coluna) para outro piso'}
 };
 const APS=[['Sem aparelho',0],['Lâmpada LED',9],['Candeeiro',15],['Carregador',10],['Televisão',100],['Computador',200],['Frigorífico',150],['Arca congeladora',200],['Micro-ondas',1200],['Chaleira elétrica',2000],['Torradeira',900],['Máquina de café',1300],['Forno',2500],['Placa de indução',3600],['Placa + forno',6000],['Exaustor',150],['Máquina de lavar roupa',2000],['Máquina de secar roupa',2500],['Máquina de lavar loiça',1800],['Ferro de engomar',2200],['Aspirador',1200],['Aquecedor',2000],['Ar condicionado',1000],['Termoacumulador',1500],['Secador de cabelo',1800],['Bomba de água',750],['Carregador de carro elétrico',3700]];
-const TOOLS=[['select','Selecionar'],['pan','Mover vista'],'-',['room','Divisão'],['wall','Parede'],['door','Porta'],['win','Janela'],['cota','Medir'],'-',['quadro'],['caixa'],['luz'],['interruptor'],['tomada'],['especial'],['fixo'],'-',['cabo','Cabo']];
+const TOOLS=[['select','Selecionar'],['pan','Mover vista'],'-',['room','Divisão'],['wall','Parede'],['door','Porta'],['win','Janela'],['cota','Medir'],'-',['quadro'],['caixa'],['luz'],['interruptor'],['tomada'],['especial'],['fixo'],['prumada'],'-',['cabo','Cabo']];
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=(v,d=0)=>(+v).toLocaleString('pt-PT',{minimumFractionDigits:d,maximumFractionDigits:d});
 const fW=w=>w>=1000?nf(w/1000,2)+' kW':nf(w)+' W';
@@ -203,7 +209,7 @@ let RT={c:{},icp:{on:true,heat:0,trip:''}},ANA=null,LIVE=null;
 const kva=()=>S.kva||6.9;
 
 /* ---------- dados ---------- */
-function blank(){return{v:1,kva:6.9,desc:2,rooms:[],walls:[],doors:[],windows:[],dims:[],objs:[],cables:[],circuits:[mkC('Iluminação',10,1.5,'luz',0),mkC('Tomadas',16,2.5,'tom',1)],active:null}}
+function blank(){return{v:1,kva:6.9,desc:2,floors:[{id:'p0',name:'Rés-do-chão',h:3}],cur:'p0',rooms:[],walls:[],doors:[],windows:[],dims:[],objs:[],cables:[],circuits:[mkC('Iluminação',10,1.5,'luz',0),mkC('Tomadas',16,2.5,'tom',1)],active:null}}
 function mkC(name,In,sec,kind,i){return{id:nid(),name,In,sec,kind,color:COLS[i%COLS.length]}}
 function example(){
  const s=blank();s.circuits=[];
@@ -243,8 +249,38 @@ function example(){
  K('Q','ta',5,[[3,19.75],[27,19.75]]);
  return s;
 }
+function example2(){
+ const s=blank();s.floors=[{id:'p0',name:'Rés-do-chão',h:3},{id:'p1',name:'1.º andar',h:3}];s.cur='p0';
+ let F='p0';const R=(x1,y1,x2,y2,name)=>s.rooms.push({id:nid(),f:F,x1,y1,x2,y2,name});
+ const D=(x1,y1,x2,y2)=>s.doors.push({id:nid(),f:F,x1,y1,x2,y2}),Wn=(x1,y1,x2,y2)=>s.windows.push({id:nid(),f:F,x1,y1,x2,y2});
+ R(0,0,24,16,'Sala');R(24,0,40,16,'Cozinha');R(40,0,48,16,'Hall e escada');
+ D(24,10,24,13);D(40,10,40,13);D(44,16,47,16);Wn(6,0,12,0);Wn(28,0,34,0);Wn(0,5,0,11);Wn(10,16,16,16);
+ F='p1';R(0,0,18,12,'Quarto 1');R(18,0,26,12,'Casa de banho');R(26,0,40,12,'Quarto 2');R(0,12,40,16,'Corredor');R(40,0,48,16,'Patamar');
+ D(7,12,10,12);D(20,12,23,12);D(32,12,35,12);D(40,12.5,40,15.5);Wn(5,0,11,0);Wn(21,0,24,0);Wn(30,0,36,0);
+ const c=[mkC('Iluminação R/C',10,1.5,'luz',0),mkC('Iluminação 1.º andar',10,1.5,'luz',7),mkC('Tomadas R/C',16,2.5,'tom',1),mkC('Tomadas 1.º andar',16,2.5,'tom',4),mkC('Cozinha',20,2.5,'tom',2)];
+ s.circuits=c;s.active=c[0].id;
+ const O={};const o=(k,f,t,x,y,name,W,on)=>{const ob={id:nid(),f,t,x,y,name:name||OT[t].n,W:W===undefined?(OT[t].W||0):W,on:!!on};if(t==='interruptor')ob.on=true;s.objs.push(ob);O[k]=ob};
+ o('Q','p0','quadro',46,1.5,'Quadro');
+ const P={id:nid(),f:'p0',f2:'p1',t:'prumada',x:46,y:8,name:'Passagem R/C ↔ 1.º andar',hv:3,W:0,on:false};s.objs.push(P);O.P=P;
+ o('jR','p0','caixa',42,4);o('ih','p0','interruptor',41,14,'Int. hall');o('lh','p0','luz',44,11,'Luz hall',12);
+ o('ik','p0','interruptor',39,9,'Int. cozinha');o('lk','p0','luz',32,8,'Luz cozinha',20);o('is','p0','interruptor',23,3,'Int. sala');o('ls','p0','luz',12,8,'Luz sala',30);
+ o('th','p0','tomada',47,12,'Aspirador',1200);o('ts1','p0','tomada',14,15,'TV',100,1);o('ts2','p0','tomada',1,8,'Aquecedor',2000);o('ts3','p0','tomada',8,1,'Computador',200);
+ o('tk1','p0','tomada',25,1,'Frigorífico',150,1);o('tk2','p0','tomada',32,1,'Micro-ondas',1200);o('tk3','p0','tomada',39,2,'Chaleira elétrica',2000);
+ o('j1','p1','caixa',30,14);o('j2','p1','caixa',12,14);
+ o('i2','p1','interruptor',34,11,'Int. quarto 2');o('l2','p1','luz',33,6,'Luz quarto 2',15);o('iw','p1','interruptor',24,11,'Int. WC');o('lw','p1','luz',22,6,'Luz WC',12);
+ o('i1','p1','interruptor',11,11,'Int. quarto 1');o('l1','p1','luz',9,6,'Luz quarto 1',15);o('ip','p1','interruptor',42,9,'Int. patamar');o('lp','p1','luz',44,4,'Luz patamar',12);
+ o('tq2a','p1','tomada',39,6,'Carregador',10,1);o('tq2b','p1','tomada',27,2,'Candeeiro',15);o('tw','p1','tomada',25,3,'Secador de cabelo',1800);o('tq1a','p1','tomada',17,2,'Ar condicionado',1000);o('tq1b','p1','tomada',1,6,'TV',100);
+ const K=(f,a,b,ci,pts)=>s.cables.push({id:nid(),f,a:O[a].id,b:O[b].id,c:c[ci].id,pts:pts||[],sec:null});
+ K('p0','Q','jR',0,[[42,1.5]]);K('p0','jR','ih',0,[[41,4]]);K('p0','ih','lh',0,[[44,14]]);K('p0','jR','ik',0,[[39,4]]);K('p0','ik','lk',0,[[32,9]]);K('p0','jR','is',0,[[42,2],[23,2]]);K('p0','is','ls',0,[[12,3]]);
+ K('p0','Q','P',1,[[45,1.5],[45,8]]);K('p0','Q','P',3,[[47,1.5],[47,8]]);
+ K('p0','Q','th',2,[[47.5,1.5],[47.5,12]]);K('p0','th','ts1',2,[[47,15.5],[14,15.5]]);K('p0','ts1','ts2',2,[[1,15]]);K('p0','ts2','ts3',2,[[1,1]]);
+ K('p0','Q','tk1',4,[[44,0.5],[25,0.5]]);K('p0','tk1','tk2',4);K('p0','tk2','tk3',4,[[39,1]]);
+ K('p1','P','j1',1,[[46,14]]);K('p1','j1','i2',1,[[34,14]]);K('p1','i2','l2',1,[[34,6]]);K('p1','j1','j2',1);K('p1','j1','iw',1,[[24,14]]);K('p1','iw','lw',1,[[24,6]]);K('p1','j2','i1',1,[[11,14]]);K('p1','i1','l1',1,[[11,6]]);K('p1','P','ip',1,[[42,8]]);K('p1','ip','lp',1,[[42,4]]);
+ K('p1','P','tq2a',3,[[41,8],[41,6]]);K('p1','tq2a','tq2b',3,[[39,1],[27,1]]);K('p1','tq2b','tw',3,[[25,2]]);K('p1','tq2b','tq1a',3,[[27,0.6],[17,0.6]]);K('p1','tq1a','tq1b',3,[[1,2]]);
+ return s;
+}
 const ser=()=>JSON.stringify(S);
-function load(j){try{const d=typeof j==='string'?JSON.parse(j):j;if(!d||!Array.isArray(d.objs)||!Array.isArray(d.circuits))throw 0;S=Object.assign(blank(),d);RT={c:{},icp:{on:true,heat:0,trip:''}};sel=null;return true}catch(_){return false}}
+function load(j){try{const d=typeof j==='string'?JSON.parse(j):j;if(!d||!Array.isArray(d.objs)||!Array.isArray(d.circuits))throw 0;S=Object.assign(blank(),d);if(!Array.isArray(S.floors)||!S.floors.length)S.floors=[{id:'p0',name:'Rés-do-chão',h:3}];if(!S.floors.some(f=>f.id===S.cur))S.cur=S.floors[0].id;RT={c:{},icp:{on:true,heat:0,trip:''}};sel=null;return true}catch(_){return false}}
 function pushUndo(s){undo.push(s||ser());if(undo.length>80)undo.shift()}
 const LK='projeto_eletrico_lista_v1',PK=id=>'projeto_eletrico_p_'+id;
 let IDX={cur:null,list:[]};
@@ -263,6 +299,19 @@ const objOf=id=>S.objs.find(o=>o.id===id);
 
 /* ---------- geometria ---------- */
 function cPts(c){const a=objOf(c.a),b=objOf(c.b);if(!a||!b)return null;return[[a.x,a.y],...c.pts,[b.x,b.y]]}
+const F0=()=>((S._all||S).floors[0]||{id:'p0'}).id;
+const fl=e=>e.f||F0();
+const floorOf=id=>(S._all||S).floors.find(f=>f.id===id);
+const fName=id=>(floorOf(id)||{name:'?'}).name;
+function cFl(c,SS){SS=SS||S._all||S;if(c.f)return c.f;const a=SS.objs.find(o=>o.id===c.a);return a&&a.t!=='prumada'?(a.f||SS.floors[0].id):(SS.objs.find(o=>o.id===c.b)||{}).f||SS.floors[0].id}
+function cVert(c){const SS=S._all||S;let v=0;for(const id of[c.a,c.b]){const o=SS.objs.find(x=>x.id===id);if(o&&o.t==='prumada'&&cFl(c,SS)===o.f2)v+=+o.hv||0}return v}
+const cTot=c=>cLen(c)+cVert(c)+(+S.desc||0);
+function inFloor(fn,fid){
+ const S0=S._all||S,f=fid||S0.cur||S0.floors[0].id,first=S0.floors[0].id,flt=a=>(a||[]).filter(e=>(e.f||first)===f);
+ const prev=S;S=Object.assign({},S0,{rooms:flt(S0.rooms),walls:flt(S0.walls),doors:flt(S0.doors),windows:flt(S0.windows),dims:flt(S0.dims),
+  objs:S0.objs.filter(o=>(o.f||first)===f||(o.t==='prumada'&&o.f2===f)),cables:S0.cables.filter(c=>cFl(c,S0)===f),_all:S0,cur:f});
+ try{return fn()}finally{S=prev}
+}
 function cLen(c){const p=cPts(c);if(!p)return 0;let L=0;for(let i=1;i<p.length;i++)L+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);return L/UM}
 const secOf=c=>c.sec||(circOf(c.c)||{sec:2.5}).sec;
 function segD(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy||1,t=clamp(((px-ax)*dx+(py-ay)*dy)/l,0,1);return Math.hypot(px-ax-t*dx,py-ay-t*dy)}
@@ -272,7 +321,7 @@ const mains=()=>RT.icp.on;
 function analyze(live){
  const R={circ:{},cab:{},obj:{},glob:[],P:0,nErr:0};
  const adj=new Map();for(const o of S.objs){adj.set(o.id,[]);R.obj[o.id]={circs:new Set(),dU:0,on:false}}
- for(const c of S.cables){if(!adj.has(c.a)||!adj.has(c.b))continue;adj.get(c.a).push(c);adj.get(c.b).push(c);R.cab[c.id]={I:0,tree:false,dir:1,sec:secOf(c),L:cLen(c)+(+S.desc||0)};R.obj[c.a].circs.add(c.c);R.obj[c.b].circs.add(c.c)}
+ for(const c of S.cables){if(!adj.has(c.a)||!adj.has(c.b))continue;adj.get(c.a).push(c);adj.get(c.b).push(c);R.cab[c.id]={I:0,tree:false,dir:1,sec:secOf(c),L:cTot(c)};R.obj[c.a].circs.add(c.c);R.obj[c.b].circs.add(c.c)}
  const Q=S.objs.find(o=>o.t==='quadro');
  const P=o=>{if(!OT[o.t].load)return 0;if(!live)return +o.W||0;return o.t==='luz'?(+o.W||0):(o.on?(+o.W||0):0)};
  for(const k of S.circuits){
@@ -326,7 +375,7 @@ function analyze(live){
  for(const o of S.objs){
   if(o.t==='quadro')continue;const ro=R.obj[o.id];
   if(!ro.circs.size)E(R.glob,'w',`“${esc(o.name)}” não tem nenhum cabo ligado.`);
-  else if(ro.circs.size>1&&o.t!=='caixa')E(R.glob,'e',`“${esc(o.name)}” está ligado a ${ro.circs.size} circuitos diferentes.`);
+  else if(ro.circs.size>1&&o.t!=='caixa'&&o.t!=='prumada')E(R.glob,'e',`“${esc(o.name)}” está ligado a ${ro.circs.size} circuitos diferentes.`);
  }
  const orphan=S.cables.filter(c=>R.cab[c.id]&&!R.cab[c.id].tree).length;
  if(orphan)E(R.glob,'w',`${orphan} cabo(s) não chegam ao quadro pelo seu circuito (ligados a pontos de outro circuito ou soltos).`);
@@ -352,13 +401,15 @@ function drawSym(c,t,x,y,col,o,lit){
   case'tomada':case'especial':c.beginPath();c.arc(0,2,8,Math.PI,0);c.closePath();c.fillStyle=t==='especial'?col:C.paper;if(test&&lit)c.fillStyle=C.ok;c.fill();c.stroke();line(c,0,2,0,9);if(t==='especial'){line(c,-8,-8,8,-8)}break;
   case'fixo':c.fillStyle=test&&lit?C.ok:C.paper;c.fillRect(-9,-9,18,18);c.strokeRect(-9,-9,18,18);line(c,-9,-9,9,9);break;
   case'caixa':c.fillStyle=col;c.fillRect(-5,-5,10,10);break;
+  case'prumada':c.fillStyle=C.paper;c.beginPath();c.arc(0,0,10,0,7);c.fill();c.strokeStyle=C.ink;c.stroke();c.lineWidth=1.8;line(c,0,-6,0,6);line(c,-3.5,-2.5,0,-6.5);line(c,3.5,-2.5,0,-6.5);line(c,-3.5,2.5,0,6.5);line(c,3.5,2.5,0,6.5);break;
  }
  c.restore();
 }
 let W=0,H=0,dpr=1;
 function resize(){const r=cv.getBoundingClientRect();dpr=devicePixelRatio||1;if(W&&H){view.x+=(r.width-W)/2;view.y+=(r.height-H)/2}W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
 function polyAt(p,d){for(let i=1;i<p.length;i++){const sx=(p[i][0]-p[i-1][0])*G,sy=(p[i][1]-p[i-1][1])*G,l=Math.hypot(sx,sy);if(d<=l||i===p.length-1){const t=l?Math.min(1,d/l):0;return[p[i-1][0]*G+sx*t,p[i-1][1]*G+sy*t]}d-=l}return null}
-function draw(dt,cx){
+function draw(dt,cx){return inFloor(()=>drawF(dt,cx))}
+function drawF(dt,cx){
  const c=cx||ctx;c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=C.paper;c.fillRect(0,0,W,H);
  c.translate(view.x,view.y);c.scale(view.z,view.z);
  const x0=Math.floor(-view.x/view.z/G)-1,y0=Math.floor(-view.y/view.z/G)-1,x1=x0+Math.ceil(W/view.z/G)+2,y1=y0+Math.ceil(H/view.z/G)+2;
@@ -366,6 +417,7 @@ function draw(dt,cx){
  if(view.z>1.2){c.strokeStyle=C.grid2;c.beginPath();for(let x=x0;x<=x1;x++){c.moveTo(x*G,y0*G);c.lineTo(x*G,y1*G)}for(let y=y0;y<=y1;y++){c.moveTo(x0*G,y*G);c.lineTo(x1*G,y*G)}c.stroke()}
  c.strokeStyle=C.grid;c.beginPath();for(let x=Math.ceil(x0/UM)*UM;x<=x1;x+=UM){c.moveTo(x*G,y0*G);c.lineTo(x*G,y1*G)}for(let y=Math.ceil(y0/UM)*UM;y<=y1;y+=UM){c.moveTo(x0*G,y*G);c.lineTo(x1*G,y*G)}c.stroke();
  // divisões
+ if(S._all&&S._all.floors.length>1){c.save();c.strokeStyle=C.muted;c.globalAlpha=.35;c.lineWidth=2;c.setLineDash([8,6]);for(const r of S._all.rooms){if(fl(r)===S.cur)continue;c.strokeRect(Math.min(r.x1,r.x2)*G,Math.min(r.y1,r.y2)*G,Math.abs(r.x2-r.x1)*G,Math.abs(r.y2-r.y1)*G)}c.restore()}
  for(const r of S.rooms){const a=Math.min(r.x1,r.x2),b=Math.min(r.y1,r.y2),w=Math.abs(r.x2-r.x1),h=Math.abs(r.y2-r.y1);c.fillStyle=C.roomf;c.fillRect(a*G,b*G,w*G,h*G)}
  if(sel&&sel.k==='room'){const r=sel.o,a=Math.min(r.x1,r.x2),b=Math.min(r.y1,r.y2);c.fillStyle=rgba(C.sel,.12);c.fillRect(a*G,b*G,Math.abs(r.x2-r.x1)*G,Math.abs(r.y2-r.y1)*G)}
  c.strokeStyle=C.wall;c.lineWidth=6;c.lineCap='square';
@@ -397,6 +449,7 @@ function draw(dt,cx){
   if(un&&!test){c.strokeStyle=C.bad;c.lineWidth=1.5;c.setLineDash([3,3]);c.beginPath();c.arc(o.x*G,o.y*G,15,0,7);c.stroke();c.setLineDash([])}
  }
  // etiquetas
+ c.font='600 11px Barlow,system-ui,sans-serif';c.fillStyle=C.ink;for(const o of S.objs)if(o.t==='prumada'){const other=fl(o)===S.cur?o.f2:fl(o);c.fillText('↕ '+fName(other),o.x*G,o.y*G+21)}
  if(labels){
   c.font='500 11px Barlow,system-ui,sans-serif';
   for(const k of S.cables){
@@ -492,9 +545,11 @@ function hint(){
 const toW=(x,y)=>({x:(x-view.x)/view.z,y:(y-view.y)/view.z});
 const snap=w=>({x:Math.round(w.x/G*2)/2,y:Math.round(w.y/G*2)/2});
 const snapI=w=>({x:Math.round(w.x/G),y:Math.round(w.y/G)});
-function hitObj(w){let b=null,bd=16/Math.min(view.z,1.5)+2;for(const o of S.objs){const d=Math.hypot(o.x*G-w.x,o.y*G-w.y);if(d<bd){bd=d;b=o}}return b}
-function hit(w){
- const o=hitObj(w);if(o)return{k:'obj',o};
+function hitObj(w){return inFloor(()=>hitObjF(w))}
+function hitObjF(w){let b=null,bd=16/Math.min(view.z,1.5)+2;for(const o of S.objs){const d=Math.hypot(o.x*G-w.x,o.y*G-w.y);if(d<bd){bd=d;b=o}}return b}
+function hit(w){return inFloor(()=>hitF(w))}
+function hitF(w){
+ const o=hitObjF(w);if(o)return{k:'obj',o};
  const tol=8/view.z+3;let best=null,bd=tol;
  for(const c of S.cables){const p=cPts(c);if(!p)continue;for(let i=1;i<p.length;i++){const d=segD(w.x,w.y,p[i-1][0]*G,p[i-1][1]*G,p[i][0]*G,p[i][1]*G);if(d<bd){bd=d;best={k:'cable',o:c}}}}
  if(best)return best;
@@ -546,11 +601,11 @@ function endPtr(ev){
  if((d.mode==='move'||d.mode==='bend')){if(d.moved&&ser()!==d.before){pushUndo(d.before);changed()}return}
  if(d.mode==='shape'){
   const a=d.a,b=d.b;if(a.x===b.x&&a.y===b.y)return;pushUndo();
-  if(tool==='room'){if(a.x===b.x||a.y===b.y)return;const r={id:nid(),x1:Math.min(a.x,b.x),y1:Math.min(a.y,b.y),x2:Math.max(a.x,b.x),y2:Math.max(a.y,b.y),name:'Divisão '+(S.rooms.length+1)};S.rooms.push(r);changed();select({k:'room',o:r});setTimeout(()=>{const i=$('#pn');if(i){i.focus();i.select()}},50)}
-  else if(tool==='wall')S.walls.push({id:nid(),x1:a.x,y1:a.y,x2:b.x,y2:b.y});
-  else if(tool==='win'){if(!S.windows)S.windows=[];S.windows.push({id:nid(),x1:a.x,y1:a.y,x2:b.x,y2:b.y})}
-  else if(tool==='cota'){if(!S.dims)S.dims=[];S.dims.push({id:nid(),x1:a.x,y1:a.y,x2:b.x,y2:b.y});toast('Medida: '+nf(Math.hypot(b.x-a.x,b.y-a.y)/UM,2)+' m')}
-  else S.doors.push({id:nid(),x1:a.x,y1:a.y,x2:b.x,y2:b.y});
+  if(tool==='room'){if(a.x===b.x||a.y===b.y)return;const r={id:nid(),f:S.cur,x1:Math.min(a.x,b.x),y1:Math.min(a.y,b.y),x2:Math.max(a.x,b.x),y2:Math.max(a.y,b.y),name:'Divisão '+(S.rooms.length+1)};S.rooms.push(r);changed();select({k:'room',o:r});setTimeout(()=>{const i=$('#pn');if(i){i.focus();i.select()}},50)}
+  else if(tool==='wall')S.walls.push({id:nid(),f:S.cur,x1:a.x,y1:a.y,x2:b.x,y2:b.y});
+  else if(tool==='win'){if(!S.windows)S.windows=[];S.windows.push({id:nid(),f:S.cur,x1:a.x,y1:a.y,x2:b.x,y2:b.y})}
+  else if(tool==='cota'){if(!S.dims)S.dims=[];S.dims.push({id:nid(),f:S.cur,x1:a.x,y1:a.y,x2:b.x,y2:b.y});toast('Medida: '+nf(Math.hypot(b.x-a.x,b.y-a.y)/UM,2)+' m')}
+  else S.doors.push({id:nid(),f:S.cur,x1:a.x,y1:a.y,x2:b.x,y2:b.y});
   changed();return;
  }
  if(d.mode!=='tap')return;
@@ -558,15 +613,17 @@ function endPtr(ev){
  if(tool==='cabo'){
   const o=hitObj(w);
   if(!draft){if(o){if(!circOf(S.active)){toast('Cria primeiro um circuito em “Circuitos”.');return}draft={a:o.id,pts:[]};hint()}else toast('Começa o cabo num símbolo (quadro, caixa, tomada…).');return}
-  if(o&&o.id!==draft.a){pushUndo();S.cables.push({id:nid(),a:draft.a,b:o.id,c:S.active,pts:draft.pts,sec:null});const prev=o;draft=null;changed();hint();toast(`Cabo ligado a “${prev.name}”. Continua a partir de outro símbolo.`);return}
+  if(o&&o.id!==draft.a){pushUndo();S.cables.push({id:nid(),f:S.cur,a:draft.a,b:o.id,c:S.active,pts:draft.pts,sec:null});const prev=o;draft=null;changed();hint();toast(`Cabo ligado a “${prev.name}”. Continua a partir de outro símbolo.`);return}
   if(o&&o.id===draft.a)return;
   draft.pts.push([g.x,g.y]);return;
  }
  if(OT[tool]){
   pushUndo();
-  if(tool==='quadro'){const q=S.objs.find(o=>o.t==='quadro');if(q){q.x=g.x;q.y=g.y;changed();toast('O quadro foi movido (só pode haver um).');return}}
+  if(tool==='quadro'){const q=S.objs.find(o=>o.t==='quadro');if(q){q.x=g.x;q.y=g.y;q.f=S.cur;changed();toast('O quadro foi movido (só pode haver um).');return}}
   const n=S.objs.filter(o=>o.t===tool).length+1;
-  const o={id:nid(),t:tool,x:g.x,y:g.y,name:tool==='quadro'?'Quadro':OT[tool].n+' '+n,W:OT[tool].W||0,on:tool==='interruptor'};
+  if(tool==='prumada'&&S.floors.length<2){undo.pop();toast('Cria primeiro outro piso (botão + no canto da planta).');return}
+  const o={id:nid(),f:S.cur,t:tool,x:g.x,y:g.y,name:tool==='quadro'?'Quadro':OT[tool].n+' '+n,W:OT[tool].W||0,on:tool==='interruptor'};
+  if(tool==='prumada'){const i=S.floors.findIndex(f=>f.id===S.cur),j=i+1<S.floors.length?i+1:i-1;o.f2=S.floors[j].id;o.hv=+(S.floors[Math.min(i,j)].h||3);o.name='Passagem '+fName(S.cur)+' ↔ '+fName(o.f2)}
   S.objs.push(o);changed();select({k:'obj',o});
  }
 }
@@ -575,11 +632,12 @@ cv.addEventListener('pointerleave',()=>{if(!drag)hover=null});
 function zoomAt(f,x,y){const w=toW(x,y);view.z=clamp(view.z*f,0.25,5);view.x=x-w.x*view.z;view.y=y-w.y*view.z}
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*0.0015),e.offsetX,e.offsetY)},{passive:false});
 $('#zIn').onclick=()=>zoomAt(1.25,W/2,H/2);$('#zOut').onclick=()=>zoomAt(0.8,W/2,H/2);$('#zFit').onclick=fit;
-function fit(){
+function fit(){return inFloor(fitF)}
+function fitF(){
  resize();const xs=[],ys=[];for(const r of S.rooms){xs.push(r.x1,r.x2);ys.push(r.y1,r.y2)}for(const o of S.objs){xs.push(o.x);ys.push(o.y)}for(const w of S.walls){xs.push(w.x1,w.x2);ys.push(w.y1,w.y2)}
  if(!xs.length){view={x:40,y:40,z:1};return}
  const a=Math.min(...xs),b=Math.min(...ys),c=Math.max(...xs),d=Math.max(...ys);
- view.z=clamp(Math.min(W/((c-a)*G+80),H/((d-b)*G+80)),0.25,2.5);view.x=W/2-(a+c)/2*G*view.z;view.y=H/2-(b+d)/2*G*view.z;
+ view.z=clamp(Math.min(W/((c-a)*G+80),(H-50)/((d-b)*G+80)),0.25,2.5);view.x=W/2-(a+c)/2*G*view.z;view.y=(H+40)/2-(b+d)/2*G*view.z;
 }
 function delSel(){
  if(!sel)return;pushUndo();const o=sel.o;
@@ -603,7 +661,16 @@ addEventListener('keydown',e=>{
 /* ---------- painel ---------- */
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;renderPane()});
 let toastT=0;function toast(m){const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>t.style.opacity=0,3200)}
+function renderFloors(){
+ const el=$('#floors');if(!el||!S)return;
+ el.innerHTML=S.floors.map(f=>`<button data-fl="${f.id}" class="${f.id===S.cur?'on':''}">${esc(f.name)}</button>`).join('')+`<button data-fl="+" title="Acrescentar piso" aria-label="Acrescentar piso">+ Piso</button>`;
+}
+function setFloor(id){S.cur=id;sel=null;draft=null;renderFloors();renderPane();fit();save(false)}
+$('#floors').addEventListener('click',e=>{const b=e.target.closest('[data-fl]');if(!b)return;
+ if(b.dataset.fl==='+'){pushUndo();const N=['Rés-do-chão','1.º andar','2.º andar','3.º andar','4.º andar'],n=S.floors.length;const f={id:nid(),name:N[n]||('Piso '+(n+1)),h:3};S.floors.push(f);changed();setFloor(f.id);toast(`${f.name} criado. As divisões do piso de baixo aparecem a tracejado para te guiares.`);return}
+ setFloor(b.dataset.fl)});
 function renderPane(){
+ renderFloors();
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
  const n=ANA?ANA.nErr:0,ne=$('#nErr');ne.hidden=!n;ne.textContent=n;
  const P=$('#pane');
@@ -613,7 +680,8 @@ function renderPane(){
 let refT=0;function refreshPane(soft){clearTimeout(refT);refT=setTimeout(()=>{const n=ANA?ANA.nErr:0,ne=$('#nErr');ne.hidden=!n;ne.textContent=n;if(tab==='ver'||(tab==='sel'&&!document.activeElement.closest('#pane')))renderPane()},soft?120:0)}
 function opt(v,cur,txt){return`<option value="${v}"${String(v)===String(cur)?' selected':''}>${txt}</option>`}
 function paneSel(){
- if(!sel)return`<h3>Como fazer o projeto</h3><ul class="help">
+ if(!sel)return`<h3>Pisos</h3>${S.floors.map((f,i)=>`<div class="circ" data-fid="${f.id}"><div class="ch"><input type="text" data-ff="name" value="${esc(f.name)}" aria-label="Nome do piso"><button data-fdel="${f.id}" class="danger" style="min-height:34px;padding:2px 9px" aria-label="Apagar piso">✕</button></div><div class="live"><span class="muted">Pé-direito + laje (m)</span><input type="number" data-ff="h" min="2" step="0.1" value="${+f.h||3}" style="width:80px;min-height:34px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);padding:2px 6px"></div></div>`).join('')}<p class="muted">Usa os botões no canto da planta para mudar de piso ou acrescentar outro. Liga os pisos com a ferramenta “Passagem entre pisos”.</p>
+ <h3 style="margin-top:14px">Como fazer o projeto</h3><ul class="help">
   <li><b>1. Planta:</b> usa “Divisão” para desenhar cada divisão (arrasta). Acrescenta paredes e portas. Cada quadrado da grelha = 1 m.</li>
   <li><b>2. Quadro:</b> coloca o quadro elétrico, normalmente perto da entrada.</li>
   <li><b>3. Circuitos:</b> no separador “Circuitos” cria os circuitos (iluminação, tomadas, cozinha…) com o disjuntor e a secção do cabo.</li>
@@ -628,6 +696,7 @@ function paneSel(){
   let h=`<h3>${T.n}</h3><div class="f"><label for="pn">Nome</label><input id="pn" value="${esc(o.name)}"></div>`;
   if(o.t==='tomada'||o.t==='especial'||o.t==='fixo')h+=`<div class="f"><label for="pa">Aparelho (preenche a potência)</label><select id="pa"><option value="">— escolher —</option>${APS.map((a,i)=>`<option value="${i}">${esc(a[0])} (${fW(a[1])})</option>`).join('')}</select></div>`;
   if(T.load)h+=`<div class="f"><label for="pw">Potência (W)</label><input id="pw" type="number" min="0" step="1" value="${+o.W||0}"></div>`;
+  if(o.t==='prumada')h+=`<div class="f"><label for="pf2">Liga ${esc(fName(fl(o)))} a</label><select id="pf2">${S.floors.filter(f=>f.id!==fl(o)).map(f=>opt(f.id,o.f2,esc(f.name))).join('')}</select></div><div class="f"><label for="phv">Comprimento vertical a somar (m)</label><input id="phv" type="number" min="0" step="0.1" value="${+o.hv||0}"></div><p class="muted">Soma-se aos cabos que saem desta passagem no outro piso. Normalmente é o pé-direito mais a espessura da laje.</p>`;
   if(o.t==='interruptor'||(T.load&&o.t!=='luz'))h+=`<div class="f"><label><input id="pon" type="checkbox" style="width:20px;min-height:20px;vertical-align:-4px"${o.on?' checked':''}> ${o.t==='interruptor'?'Interruptor ligado':'Aparelho ligado (no teste)'}</label></div>`;
   h+=`<div class="kv"><span>Circuito</span><b>${cs.length?cs.map(c=>esc(c.name)).join(', '):'<span class="danger">sem ligação</span>'}</b>`;
   if(T.load)h+=`<span>Corrente</span><b>${nf((+o.W||0)/U,2)} A</b>`;
@@ -638,7 +707,7 @@ function paneSel(){
   const ci=circOf(o.c),rc=ANA&&ANA.cab[o.id],s=secOf(o),L=cLen(o);
   return`<h3>Cabo</h3><div class="f"><label for="pc">Circuito</label><select id="pc">${S.circuits.map(c=>opt(c.id,o.c,esc(c.name)+' — C'+c.In)).join('')}</select></div>
   <div class="f"><label for="ps">Secção do cabo</label><select id="ps">${opt('',o.sec||'',`Igual ao circuito (${fS(ci?ci.sec:2.5)} mm²)`)}${SECS.map(v=>opt(v,o.sec||'',`3G${fS(v)} — ${fS(v)} mm² (máx. ${IZ[v]} A)`)).join('')}</select></div>
-  <div class="kv"><span>Comprimento na planta</span><b>${nf(L,2)} m</b><span>+ subidas/descidas</span><b>${nf(+S.desc||0,1)} m</b><span>Comprimento total</span><b>${nf(L+(+S.desc||0),2)} m</b>
+  <div class="kv"><span>Comprimento na planta</span><b>${nf(L,2)} m</b>${cVert(o)?`<span>+ entre pisos</span><b>${nf(cVert(o),2)} m</b>`:''}<span>+ subidas/descidas</span><b>${nf(+S.desc||0,1)} m</b><span>Comprimento total</span><b>${nf(cTot(o),2)} m</b>
   <span>Corrente (tudo ligado)</span><b>${rc&&rc.tree?nf(rc.I,2)+' A':'—'}</b><span>Máximo do cabo</span><b>${IZ[s]} A</b>
   <span>Queda neste troço</span><b>${rc&&rc.tree?nf(2*RHO*rc.L*rc.I/s/U*100,2)+' %':'—'}</b></div>
   ${rc&&!rc.tree?'<div class="iss w">Este cabo não chega ao quadro pelo seu circuito.</div>':''}
@@ -682,7 +751,7 @@ function paneCirc(){
 }
 function paneVer(){
  if(!ANA)return'';
- const tot=ANA.P;let h=`<h3>Verificação da instalação</h3><div class="sum"><div><span>Potência instalada</span><b>${fW(tot)}</b></div><div><span>Corrente total</span><b>${nf(tot/U,1)} A</b></div><div><span>Cabo total</span><b>${nf(S.cables.reduce((a,c)=>a+cLen(c)+(+S.desc||0),0),1)} m</b></div><div><span>Problemas</span><b style="color:${ANA.nErr?'var(--bad)':'var(--ok)'}">${ANA.nErr}</b></div></div>`;
+ const tot=ANA.P;let h=`<h3>Verificação da instalação</h3><div class="sum"><div><span>Potência instalada</span><b>${fW(tot)}</b></div><div><span>Corrente total</span><b>${nf(tot/U,1)} A</b></div><div><span>Cabo total</span><b>${nf(S.cables.reduce((a,c)=>a+cTot(c),0),1)} m</b></div><div><span>Problemas</span><b style="color:${ANA.nErr?'var(--bad)':'var(--ok)'}">${ANA.nErr}</b></div></div>`;
  if(tot>kva()*1000)h+=`<div class="iss r">Com tudo ligado ao mesmo tempo passa os ${nf(kva(),2)} kVA contratados. Na prática nunca está tudo ligado, mas os aparelhos grandes ao mesmo tempo vão fazer disparar o contador.</div>`;
  for(const[l,m]of ANA.glob)h+=`<div class="iss ${l}">${m}</div>`;
  for(const k of S.circuits){
@@ -704,6 +773,13 @@ function bindPane(){
  const P=$('#pane'),q=s=>P.querySelector(s);
  let once=false;const pu=()=>{if(!once){pushUndo();once=true}};
  if(q('#pdel'))q('#pdel').onclick=delSel;
+ if(!sel&&tab==='sel'){
+  P.querySelectorAll('[data-fid]').forEach(d=>{const f=floorOf(d.dataset.fid);d.querySelectorAll('[data-ff]').forEach(inp=>inp.addEventListener('change',()=>{pu();if(inp.dataset.ff==='name'){f.name=inp.value.trim()||f.name}else{f.h=Math.max(2,+inp.value||3);const i=S.floors.indexOf(f);for(const o of S.objs)if(o.t==='prumada'){const a=S.floors.findIndex(x=>x.id===fl(o)),b=S.floors.findIndex(x=>x.id===o.f2);if(Math.min(a,b)===i)o.hv=f.h}}changed();renderFloors()}))});
+  P.querySelectorAll('[data-fdel]').forEach(b=>b.onclick=()=>{const id=b.dataset.fdel;if(S.floors.length<2){toast('Tem de existir pelo menos um piso.');return}
+   const used=[S.rooms,S.walls,S.doors,S.windows||[],S.dims||[]].some(a=>a.some(e=>fl(e)===id))||S.objs.some(o=>fl(o)===id||o.f2===id)||S.cables.some(c=>cFl(c)===id);
+   if(used){toast('Este piso tem elementos desenhados. Apaga-os primeiro.');return}
+   pushUndo();S.floors=S.floors.filter(f=>f.id!==id);if(S.cur===id)S.cur=S.floors[0].id;changed();setFloor(S.cur)});
+ }
  if(sel&&tab==='sel'){
   const o=sel.o;
   if(q('#pn'))q('#pn').oninput=e=>{pu();o.name=e.target.value;save()};
@@ -711,6 +787,8 @@ function bindPane(){
   if(q('#pw'))q('#pw').oninput=e=>{pu();o.W=Math.max(0,+e.target.value||0);ANA=analyze(false);save()};
   if(q('#pw'))q('#pw').onchange=()=>{changed();renderPane()};
   if(q('#pa'))q('#pa').onchange=e=>{const a=APS[e.target.value];if(!a)return;pu();o.W=a[1];if(a[1])o.name=a[0];changed();renderPane()};
+  if(q('#pf2'))q('#pf2').onchange=e=>{pu();o.f2=e.target.value;changed()};
+  if(q('#phv'))q('#phv').onchange=e=>{pu();o.hv=Math.max(0,+e.target.value||0);changed();renderPane()};
   if(q('#pon'))q('#pon').onchange=e=>{o.on=e.target.checked;save()};
   const num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)&&x>0?x:null};
   const r3=v=>Math.round(v*1000)/1000;
@@ -805,6 +883,7 @@ $('#pml').addEventListener('click',e=>{
 });
 function blankP(){const b=blank();b.active=b.circuits[0].id;return b}
 $('#pNew').onclick=()=>{save();newProject(blankP(),uniq('Projeto '+(IDX.list.length+1)));PM.classList.remove('open');toast('Projeto novo criado. Começa por desenhar as divisões.')};
+$('#pEx2').onclick=()=>{save();newProject(example2(),uniq('Moradia R/C + 1.º andar'));PM.classList.remove('open');toast('Muda de piso nos botões do canto da planta.')};
 $('#pEx').onclick=()=>{save();newProject(example(),uniq('Exemplo T2'));PM.classList.remove('open')};
 $('#pImp').onclick=()=>{PM.classList.remove('open');$('#file').click()};
 $('#bExp').onclick=()=>{const data=ser();try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=(S.name||'projeto-eletrico').replace(/[^\wÀ-ÿ -]+/g,'').trim().replace(/\s+/g,'-')+'.json';document.body.append(a);a.click();a.remove()}catch(_){}
@@ -817,8 +896,8 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=awa
 const TUBE={1.5:16,2.5:20,4:25,6:25,10:32,16:32};
 const unesc=t=>String(t).replace(/<[^>]+>/g,'').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const m2=u=>nf(u/UM,2);
-function roomAt(x,y,tol){return S.rooms.filter(r=>x>=Math.min(r.x1,r.x2)-tol&&x<=Math.max(r.x1,r.x2)+tol&&y>=Math.min(r.y1,r.y2)-tol&&y<=Math.max(r.y1,r.y2)+tol)}
-function where(d){const rs=roomAt((d.x1+d.x2)/2,(d.y1+d.y2)/2,0.1);return rs.length?rs.map(r=>r.name).join(' / '):'—'}
+function roomAt(x,y,tol,f){return S.rooms.filter(r=>(f===undefined||fl(r)===f)&&x>=Math.min(r.x1,r.x2)-tol&&x<=Math.max(r.x1,r.x2)+tol&&y>=Math.min(r.y1,r.y2)-tol&&y<=Math.max(r.y1,r.y2)+tol)}
+function where(d){const rs=roomAt((d.x1+d.x2)/2,(d.y1+d.y2)/2,0.1,fl(d));return rs.length?rs.map(r=>r.name).join(' / '):'—'}
 function material(){
  const mg=1+(S.margin===undefined?10:S.margin)/100,cnt=t=>S.objs.filter(o=>o.t===t).length,R=[];
  const n=S.circuits.length;
@@ -827,35 +906,37 @@ function material(){
  const byIn={};for(const k of S.circuits)byIn[k.In]=(byIn[k.In]||0)+1;
  for(const In of Object.keys(byIn).sort((a,b)=>a-b))R.push([`Disjuntor C${In} (1P+N)`,byIn[In],'un']);
  const add=(t,l)=>{const q=cnt(t);if(q)R.push([l,q,'un'])};
- add('luz','Ponto de luz (florão / casquilho)');add('interruptor','Interruptor');add('tomada','Tomada schuko 16 A');add('especial','Tomada especial / saída de cabo');add('fixo','Ligação a aparelho fixo');add('caixa','Caixa de derivação');
+ add('luz','Ponto de luz (florão / casquilho)');add('interruptor','Interruptor');add('tomada','Tomada schuko 16 A');add('especial','Tomada especial / saída de cabo');add('fixo','Ligação a aparelho fixo');add('caixa','Caixa de derivação');add('prumada','Passagem entre pisos (tubo vertical / coluna)');
  const ap=cnt('tomada')+cnt('especial')+cnt('interruptor');if(ap)R.push(['Caixa de aparelhagem (embutir)',ap,'un']);
- const bySec={},byTube={};for(const c of S.cables){const L=cLen(c)+(+S.desc||0),s2=secOf(c);bySec[s2]=(bySec[s2]||0)+L;byTube[TUBE[s2]]=(byTube[TUBE[s2]]||0)+L}
+ const bySec={},byTube={};for(const c of S.cables){const L=cTot(c),s2=secOf(c);bySec[s2]=(bySec[s2]||0)+L;byTube[TUBE[s2]]=(byTube[TUBE[s2]]||0)+L}
  for(const s2 of Object.keys(bySec).sort((a,b)=>a-b))R.push([`Cabo 3 condutores (fase + neutro + terra) ${fS(s2)} mm²`,Math.ceil(bySec[s2]*mg),'m']);
  for(const d of Object.keys(byTube).sort((a,b)=>a-b))R.push([`Tubo VD Ø${d} mm`,Math.ceil(byTube[d]*mg),'m']);
  return R;
 }
 function reportData(){
  const A=ANA||analyze(false),T=[];
- const rooms=S.rooms.map(r=>{const w=Math.abs(r.x2-r.x1),h=Math.abs(r.y2-r.y1);return[r.name,m2(w),m2(h),nf(w*h/UM/UM,2),nf(2*(w+h)/UM,2)]});
- if(rooms.length){const ta=S.rooms.reduce((a,r)=>a+Math.abs(r.x2-r.x1)*Math.abs(r.y2-r.y1),0)/UM/UM;rooms.push(['Total','','',nf(ta,2),''])}
- T.push({t:'Divisões',h:['Divisão','Largura (m)','Comprimento (m)','Área (m²)','Perímetro (m)'],b:rooms});
- if(S.walls.length)T.push({t:'Paredes',h:['Parede','Comprimento (m)'],b:S.walls.map((w,i)=>['Parede '+(i+1),m2(Math.hypot(w.x2-w.x1,w.y2-w.y1))])});
- if(S.doors.length)T.push({t:'Portas',h:['Porta','Largura (m)','Entre / em'],b:S.doors.map((d,i)=>['Porta '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
- if((S.windows||[]).length)T.push({t:'Janelas',h:['Janela','Largura (m)','Divisão'],b:S.windows.map((d,i)=>['Janela '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
- if((S.dims||[]).length)T.push({t:'Cotas medidas',h:['Cota','Medida (m)'],b:S.dims.map((d,i)=>['Cota '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1))])});
- const circ=S.circuits.map((k,i)=>{const r=A.circ[k.id]||{},L=S.cables.filter(c=>c.c===k.id).reduce((a,c)=>a+cLen(c)+(+S.desc||0),0),e=(r.iss||[]).some(x=>x[0]==='e'),w=(r.iss||[]).length;
+ const MF=S.floors.length>1,PF=e=>MF?[fName(fl(e))]:[],PH=MF?['Piso']:[];
+ const rooms=S.rooms.map(r=>{const w=Math.abs(r.x2-r.x1),h=Math.abs(r.y2-r.y1);return[...PF(r),r.name,m2(w),m2(h),nf(w*h/UM/UM,2),nf(2*(w+h)/UM,2)]});
+ if(rooms.length){const ta=S.rooms.reduce((a,r)=>a+Math.abs(r.x2-r.x1)*Math.abs(r.y2-r.y1),0)/UM/UM;rooms.push([...(MF?['Total']:[]),MF?'':'Total','','',nf(ta,2),''])}
+ T.push({t:'Divisões',h:[...PH,'Divisão','Largura (m)','Comprimento (m)','Área (m²)','Perímetro (m)'],b:rooms});
+ if(S.walls.length)T.push({t:'Paredes',h:[...PH,'Parede','Comprimento (m)'],b:S.walls.map((w,i)=>[...PF(w),'Parede '+(i+1),m2(Math.hypot(w.x2-w.x1,w.y2-w.y1))])});
+ if(S.doors.length)T.push({t:'Portas',h:[...PH,'Porta','Largura (m)','Entre / em'],b:S.doors.map((d,i)=>[...PF(d),'Porta '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
+ if((S.windows||[]).length)T.push({t:'Janelas',h:[...PH,'Janela','Largura (m)','Divisão'],b:S.windows.map((d,i)=>[...PF(d),'Janela '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
+ if((S.dims||[]).length)T.push({t:'Cotas medidas',h:[...PH,'Cota','Medida (m)'],b:S.dims.map((d,i)=>[...PF(d),'Cota '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1))])});
+ const circ=S.circuits.map((k,i)=>{const r=A.circ[k.id]||{},L=S.cables.filter(c=>c.c===k.id).reduce((a,c)=>a+cTot(c),0),e=(r.iss||[]).some(x=>x[0]==='e'),w=(r.iss||[]).length;
   return['D'+(i+1),k.name,'C'+k.In,fS(k.sec)+' mm²',(KIND[k.kind]||KIND.out).n,(r.nL||0)+' luz / '+(r.nT||0)+' tom.',fW(r.P||0),nf(r.I||0,1)+' A',nf(L,1),nf(r.dU||0,2)+' %',!r.ncab?'Sem cabos':e?'ERRO':w?'Aviso':'OK']});
  T.push({t:'Quadro elétrico e circuitos',pg:1,h:['Disj.','Circuito','Calibre','Cabo','Tipo','Pontos','Potência','Corrente','Cabo (m)','Queda U','Estado'],b:circ});
- const per=new Map();for(const r of S.rooms)per.set(r.name,{luz:0,interruptor:0,tomada:0,especial:0,fixo:0,caixa:0,W:0});
+ const per=new Map();for(const r of S.rooms)per.set(r.id,{nm:(MF?fName(fl(r))+' — ':'')+r.name,luz:0,interruptor:0,tomada:0,especial:0,fixo:0,caixa:0,W:0});
  const other={luz:0,interruptor:0,tomada:0,especial:0,fixo:0,caixa:0,W:0};
- for(const o of S.objs){if(o.t==='quadro')continue;const r=roomAt(o.x,o.y,0)[0],e=r?per.get(r.name):other;e[o.t]++;if(OT[o.t].load)e.W+=+o.W||0}
- const pb=[...per.entries()];if(Object.values(other).some(v=>v))pb.push(['Fora das divisões',other]);
+ for(const o of S.objs){if(o.t==='quadro'||o.t==='prumada')continue;const r=roomAt(o.x,o.y,0,fl(o))[0],e=r?per.get(r.id):other;e[o.t]++;if(OT[o.t].load)e.W+=+o.W||0}
+ const pb=[...per.values()].map(e=>[e.nm,e]);if(Object.values(other).some(v=>v))pb.push(['Fora das divisões',other]);
  T.push({t:'Pontos elétricos por divisão',h:['Divisão','Luz','Interr.','Tomadas','T. especiais','Ap. fixos','Caixas','Potência'],b:pb.map(([n,e])=>[n,e.luz,e.interruptor,e.tomada,e.especial,e.fixo,e.caixa,fW(e.W)])});
  T.push({t:'Lista de material elétrico',h:['Material','Quantidade','Unid.'],b:material().map(r=>[r[0],nf(r[1]),r[2]])});
  const iss=[];for(const[,m]of A.glob)iss.push(unesc(m));S.circuits.forEach((k,i)=>{const r=A.circ[k.id];if(r)for(const[,m]of r.iss)iss.push('D'+(i+1)+' '+k.name+': '+unesc(m))});
  return{T,iss,tot:A.P};
 }
-function renderPlan(maxW,maxH){
+function renderPlan(maxW,maxH,fid){return inFloor(()=>renderPlanF(maxW,maxH),fid)}
+function renderPlanF(maxW,maxH){
  const xs=[],ys=[];const P=(x,y)=>{xs.push(x);ys.push(y)};
  for(const r of S.rooms){P(r.x1,r.y1);P(r.x2,r.y2)}for(const a of[S.walls,S.doors,S.windows||[],S.dims||[]])for(const w of a){P(w.x1,w.y1);P(w.x2,w.y2)}for(const o of S.objs)P(o.x,o.y);for(const c of S.cables)for(const q of c.pts)P(q[0],q[1]);
  if(!xs.length)return null;
@@ -865,7 +946,7 @@ function renderPlan(maxW,maxH){
  W=cvs.width;H=cvs.height;dpr=1;view={x:-mnx*k,y:-mny*k,z:k};
  C=Object.assign({},C,{paper:'#ffffff',grid:'#e3e8ec',grid2:'#f3f5f7',wall:'#2b3034',roomf:'#f8f9f7',ink:'#1c2126',muted:'#5d6b70',sel:'#1663c7',ok:'#1f9d55',bad:'#d62f2f',warm:'#d98200',cur:'#e2492a',dim:'#0a6c8f'});
  test=false;labels=true;showDims=true;sel=null;draft=null;hover=null;drag=null;
- try{draw(0,cvs.getContext('2d'))}finally{({W,H,dpr,view,C,test,labels,showDims,sel,draft,hover,drag}=keep)}
+ try{drawF(0,cvs.getContext('2d'))}finally{({W,H,dpr,view,C,test,labels,showDims,sel,draft,hover,drag}=keep)}
  return{url:cvs.toDataURL('image/jpeg',0.92),w:cvs.width,h:cvs.height};
 }
 async function ensurePDF(){
@@ -877,17 +958,19 @@ const fname=()=>(S.name||'projeto-eletrico').replace(/[^\wÀ-ÿ -]+/g,'').trim()
 async function exportPDF(){
  if(test)setTest(false);
  toast('A preparar o PDF…');
- const img=renderPlan(3000,2000),D=reportData(),date=new Date().toLocaleDateString('pt-PT');
- try{await ensurePDF()}catch(e){printReport(img,D,date);return}
+ const imgs=S.floors.map(f=>({f,img:renderPlan(3000,2000,f.id)})).filter(x=>x.img),D=reportData(),date=new Date().toLocaleDateString('pt-PT');
+ try{await ensurePDF()}catch(e){printReport(imgs,D,date);return}
  try{
   const{jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'}),PW=297,PH=210,M=10;
-  doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text(S.name||'Projeto elétrico',M,15);
-  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Planta e instalação elétrica · ${date} · grelha de 1 m · medidas em metros`,M,21);doc.setTextColor(0);
+  (imgs.length?imgs:[{f:null,img:null}]).forEach(({f,img},pi)=>{
+  if(pi>0)doc.addPage('a4','landscape');
+  doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text((S.name||'Projeto elétrico')+(f&&S.floors.length>1?' — '+f.name:''),M,15);
+  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Planta e instalação elétrica${f&&S.floors.length>1?' · '+f.name+' (pé-direito '+nf(+f.h||3,2)+' m)':''} · ${date} · grelha de 1 m · medidas em metros`,M,21);doc.setTextColor(0);
   if(img){const aw=PW-2*M,ah=PH-26-24,r=Math.min(aw/img.w,ah/img.h),w=img.w*r,h=img.h*r;doc.addImage(img.url,'JPEG',M+(aw-w)/2,25,w,h)}
-  // legenda dos circuitos
   let lx=M,ly=PH-19;doc.setFontSize(8.5);
   S.circuits.forEach((k,i)=>{const t=`D${i+1} ${k.name} (C${k.In} · ${fS(k.sec)} mm²)`,tw=doc.getTextWidth(t)+9;if(lx+tw>PW-M){lx=M;ly+=5}const[r,g,b]=hexRgb(k.color);doc.setFillColor(r,g,b);doc.rect(lx,ly-2.6,4,3,'F');doc.text(t,lx+5.5,ly);lx+=tw});
-  doc.setTextColor(90);doc.text('Símbolos: Q quadro · círculo com X ponto de luz · meia-lua tomada (cheia = especial) · quadrado com diagonal aparelho fixo · quadrado pequeno caixa de derivação',M,PH-7);doc.setTextColor(0);
+  doc.setTextColor(90);doc.text('Símbolos: Q quadro · círculo com X ponto de luz · meia-lua tomada (cheia = especial) · quadrado com diagonal aparelho fixo · quadrado pequeno caixa de derivação · círculo com setas passagem entre pisos',M,PH-7);doc.setTextColor(0);
+  });
   doc.addPage('a4','portrait');
   let y=15;const PW2=210;
   doc.setFont('helvetica','bold');doc.setFontSize(14);doc.text('Medidas, circuitos e material',M,y);y+=4;
@@ -905,11 +988,11 @@ async function exportPDF(){
   doc.text(doc.splitTextToSize(`Cabo e tubo com ${S.margin===undefined?10:S.margin} % de margem e ${nf(+S.desc||0,1)} m de subidas/descidas por troço. Queda de tensão calculada com cobre (0,0225 ohm·mm²/m) a 230 V. Simulação didática: não substitui o projeto de um técnico credenciado.`,PW2-2*M),M,y);doc.setTextColor(0);
   const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);const w=doc.internal.pageSize.getWidth(),h=doc.internal.pageSize.getHeight();doc.setFontSize(8);doc.setTextColor(120);doc.text(`${S.name||''} · página ${i} de ${n}`,w-M,h-4,{align:'right'});doc.setTextColor(0)}
   doc.save(fname()+'.pdf');toast('PDF criado: '+fname()+'.pdf');
- }catch(e){console.error(e);printReport(img,D,date)}
+ }catch(e){console.error(e);printReport(imgs,D,date)}
 }
-function printReport(img,D,date){
+function printReport(imgs,D,date){
  const R=$('#rep');
- R.innerHTML=`<h1>${esc(S.name||'Projeto elétrico')}</h1><p>Planta e instalação elétrica · ${date} · grelha de 1 m · medidas em metros</p>${img?`<img src="${img.url}" alt="Planta">`:''}
+ R.innerHTML=`<h1>${esc(S.name||'Projeto elétrico')}</h1><p>Planta e instalação elétrica · ${date} · grelha de 1 m · medidas em metros</p>${imgs.map(({f,img},i)=>`${S.floors.length>1?`<h2 class="${i?'pg':''}">${esc(f.name)}</h2>`:''}<img src="${img.url}" alt="Planta">`).join('')}
  <p>${S.circuits.map((k,i)=>`<span style="display:inline-block;width:10px;height:10px;background:${k.color};margin:0 4px 0 10px"></span>D${i+1} ${esc(k.name)} (C${k.In} · ${fS(k.sec)} mm²)`).join(' ')}</p>
  ${D.T.map((t,i)=>`<h2 class="${i===0?'pg':''}">${esc(t.t)}</h2><table><tr>${t.h.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${t.b.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table>`).join('')}
  ${D.iss.length?`<h2>Problemas e avisos</h2><ul>${D.iss.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>`:''}`;
