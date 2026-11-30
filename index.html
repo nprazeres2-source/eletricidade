@@ -186,10 +186,11 @@ const cv=$('#cv'),ctx=cv.getContext('2d');
 const SECS=[1.5,2.5,4,6,10,16];
 const IZ={1.5:16,2.5:20,4:25,6:32,10:40,16:50};
 const INS=[6,10,16,20,25,32,40,50];
-const KIND={luz:{n:'Iluminação',lim:3,min:1.5},tom:{n:'Tomadas',lim:5,min:2.5},out:{n:'Outros usos',lim:5,min:1.5}};
+const KIND={luz:{n:'Iluminação',lim:3,min:1.5},tom:{n:'Tomadas',lim:5,min:2.5},out:{n:'Outros usos',lim:5,min:1.5},alim:{n:'Alimentação de quadro parcial',lim:5,min:2.5}};
 const COLS=['#e0a800','#1e88e5','#e53935','#8e24aa','#00897b','#f4511e','#6d4c41','#3949ab','#7cb342','#d81b60','#00acc1','#5e35b1'];
 const OT={
- quadro:{n:'Quadro elétrico',h:'Toca para colocar o quadro (só há um)'},
+ quadro:{n:'Quadro geral',h:'Toca para colocar o quadro geral (só há um)'},
+ qp:{n:'Quadro parcial',h:'Toca para colocar um quadro parcial — depois cria os disjuntores dele em “Circuitos” e alimenta-o com um cabo a partir do quadro geral'},
  luz:{n:'Ponto de luz',load:1,W:20,h:'Toca para colocar um ponto de luz no teto'},
  interruptor:{n:'Interruptor',h:'Toca para colocar um interruptor — liga-o entre a caixa e a luz'},
  tomada:{n:'Tomada',load:1,W:0,h:'Toca para colocar uma tomada — depois escolhe o aparelho ligado'},
@@ -199,7 +200,7 @@ const OT={
  prumada:{n:'Ligação entre plantas',h:'Toca para colocar a passagem de cabos para outro piso (tubo vertical) ou para um anexo (tubo enterrado)'}
 };
 const APS=[['Sem aparelho',0],['Lâmpada LED',9],['Candeeiro',15],['Carregador',10],['Televisão',100],['Computador',200],['Frigorífico',150],['Arca congeladora',200],['Micro-ondas',1200],['Chaleira elétrica',2000],['Torradeira',900],['Máquina de café',1300],['Forno',2500],['Placa de indução',3600],['Placa + forno',6000],['Exaustor',150],['Máquina de lavar roupa',2000],['Máquina de secar roupa',2500],['Máquina de lavar loiça',1800],['Ferro de engomar',2200],['Aspirador',1200],['Aquecedor',2000],['Ar condicionado',1000],['Termoacumulador',1500],['Secador de cabelo',1800],['Bomba de água',750],['Carregador de carro elétrico',3700]];
-const TOOLS=[['select','Selecionar'],['pan','Mover vista'],'-',['room','Divisão'],['wall','Parede'],['door','Porta'],['win','Janela'],['cota','Medir'],'-',['quadro'],['caixa'],['luz'],['interruptor'],['tomada'],['especial'],['fixo'],['prumada'],'-',['cabo','Cabo']];
+const TOOLS=[['select','Selecionar'],['pan','Mover vista'],'-',['room','Divisão'],['wall','Parede'],['door','Porta'],['win','Janela'],['cota','Medir'],'-',['quadro'],['qp'],['caixa'],['luz'],['interruptor'],['tomada'],['especial'],['fixo'],['prumada'],'-',['cabo','Cabo']];
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=(v,d=0)=>(+v).toLocaleString('pt-PT',{minimumFractionDigits:d,maximumFractionDigits:d});
 const fW=w=>w>=1000?nf(w/1000,2)+' kW':nf(w)+' W';
@@ -214,7 +215,13 @@ const kva=()=>S.kva||6.9;
 
 /* ---------- dados ---------- */
 function blank(){return{v:1,kva:6.9,desc:2,floors:[{id:'p0',name:'Rés-do-chão',h:3}],cur:'p0',rooms:[],walls:[],doors:[],windows:[],dims:[],objs:[],cables:[],circuits:[mkC('Iluminação',10,1.5,'luz',0),mkC('Tomadas',16,2.5,'tom',1)],active:null}}
-function mkC(name,In,sec,kind,i){return{id:nid(),name,In,sec,kind,color:COLS[i%COLS.length]}}
+function mkC(name,In,sec,kind,i,q){const k={id:nid(),name,In,sec,kind,color:COLS[i%COLS.length]};if(q)k.q=q;return k}
+const qps=()=>S.objs.filter(o=>o.t==='qp');
+const qpCode=id=>{const i=qps().findIndex(o=>o.id===id);return i<0?'QP?':'QP'+(i+1)};
+const pCircs=q=>S.circuits.filter(k=>(k.q||null)===(q||null));
+const cLabel=k=>(k.q?qpCode(k.q)+'·':'')+'D'+(pCircs(k.q).indexOf(k)+1);
+const panelName=q=>q?((S.objs.find(o=>o.id===q)||{}).name||'Quadro parcial'):'Quadro geral';
+let PSEL=null;
 function autoW(ta,tb){const has=t=>ta===t||tb===t;if(has('interruptor')&&has('luz'))return['preto','azul','va'];if(has('interruptor'))return['castanho','preto','va'];return['castanho','azul','va']}
 function example(){
  const s=blank();s.circuits=[];
@@ -329,14 +336,14 @@ function analyze(live){
  for(const c of S.cables){if(!adj.has(c.a)||!adj.has(c.b))continue;adj.get(c.a).push(c);adj.get(c.b).push(c);R.cab[c.id]={I:0,tree:false,dir:1,sec:secOf(c),L:cTot(c)};R.obj[c.a].circs.add(c.c);R.obj[c.b].circs.add(c.c)}
  const Q=S.objs.find(o=>o.t==='quadro');
  const P=o=>{if(!OT[o.t].load)return 0;if(!live)return +o.W||0;return o.t==='luz'?(+o.W||0):(o.on?(+o.W||0):0)};
+ const isPanel=o=>o&&(o.t==='quadro'||o.t==='qp'),T={};
  for(const k of S.circuits){
-  const r={P:0,I:0,dU:0,coef:0,maxLen:0,nT:0,nL:0,minSec:Infinity,loop:false,iss:[],ncab:0};R.circ[k.id]=r;
-  if(!Q)continue;
-  const en=!live||(rt(k.id).on&&mains());
-  const par=new Map(),order=[Q.id],seen=new Set([Q.id]),dist=new Map([[Q.id,0]]);
+  const r={P:0,I:0,dU:0,coef:0,base:0,maxLen:0,nT:0,nL:0,minSec:Infinity,loop:false,iss:[],ncab:0};R.circ[k.id]=r;
+  const root=k.q?S.objs.find(o=>o.id===k.q&&o.t==='qp'):Q;if(!root){if(k.q)r.noPanel=true;continue}
+  const par=new Map(),order=[root.id],seen=new Set([root.id]),dist=new Map([[root.id,0]]);
   for(let i=0;i<order.length;i++){
    const u=order[i],uo=objOf(u);
-   if(i>0&&uo.t==='quadro')continue;
+   if(i>0&&isPanel(uo))continue;
    if(live&&i>0&&uo.t==='interruptor'&&!uo.on)continue;
    for(const c of adj.get(u)){
     if(c.c!==k.id)continue;const v=c.a===u?c.b:c.a;
@@ -344,26 +351,49 @@ function analyze(live){
     seen.add(v);par.set(v,c);order.push(v);const rc=R.cab[c.id];rc.tree=true;rc.dir=c.a===u?1:-1;dist.set(v,dist.get(u)+rc.L);
    }
   }
-  const sub=new Map();for(const v of order)sub.set(v,v===Q.id?0:P(objOf(v)));
-  for(let i=order.length-1;i>0;i--){const v=order[i],c=par.get(v),u=c.a===v?c.b:c.a;sub.set(u,sub.get(u)+sub.get(v));R.cab[c.id].I=en?sub.get(v)/U:0}
-  r.P=en?sub.get(Q.id):0;r.I=r.P/U;
-  const dv=new Map([[Q.id,0]]),cf=new Map([[Q.id,0]]);
-  for(let i=1;i<order.length;i++){
-   const v=order[i],c=par.get(v),u=c.a===v?c.b:c.a,rc=R.cab[c.id],I=sub.get(v)/U,o=objOf(v);
+  T[k.id]={root,par,order,seen,dist};
+ }
+ R.T=T;
+ const enM={};
+ const en=k=>{if(!live)return true;if(k.id in enM)return enM[k.id];enM[k.id]=false;let e=rt(k.id).on&&mains();if(e&&k.q)e=S.circuits.some(f=>f.id!==k.id&&T[f.id]&&T[f.id].seen.has(k.q)&&en(f));return enM[k.id]=e};
+ const PM={},busy=new Set();
+ const panelP=qid=>S.circuits.filter(k=>k.q===qid).reduce((a,k)=>a+circP(k),0);
+ function circP(k){
+  if(k.id in PM)return PM[k.id];if(busy.has(k.id))return 0;busy.add(k.id);const t=T[k.id];if(!t){busy.delete(k.id);return PM[k.id]=0}
+  const sub=new Map();for(const v of t.order){const o=objOf(v);sub.set(v,v===t.root.id?0:(o.t==='qp'?panelP(o.id):P(o)))}
+  for(let i=t.order.length-1;i>0;i--){const v=t.order[i],c=t.par.get(v),u=c.a===v?c.b:c.a;sub.set(u,sub.get(u)+sub.get(v))}
+  t.sub=sub;const e=en(k);
+  for(let i=1;i<t.order.length;i++){const v=t.order[i],c=t.par.get(v);R.cab[c.id].I=e?sub.get(v)/U:0}
+  busy.delete(k.id);return PM[k.id]=e?sub.get(t.root.id):0;
+ }
+ for(const k of S.circuits){const r=R.circ[k.id];r.P=circP(k);r.I=r.P/U}
+ const base={};if(Q)base[Q.id]=0;
+ function dropRun(k,b0){
+  const t=T[k.id],r=R.circ[k.id],e=en(k);r.base=b0;
+  const dv=new Map([[t.root.id,b0]]),cf=new Map([[t.root.id,0]]);
+  for(let i=1;i<t.order.length;i++){
+   const v=t.order[i],c=t.par.get(v),u=c.a===v?c.b:c.a,rc=R.cab[c.id],I=t.sub.get(v)/U,o=objOf(v);
    r.ncab++;r.minSec=Math.min(r.minSec,rc.sec);
    dv.set(v,dv.get(u)+2*RHO*rc.L*I/rc.sec);cf.set(v,cf.get(u)+2*RHO*rc.L*I);
-   const pct=dv.get(v)/U*100;R.obj[v].dU=Math.max(R.obj[v].dU,pct);R.obj[v].on=en;
-   r.dU=Math.max(r.dU,pct);r.coef=Math.max(r.coef,cf.get(v));r.maxLen=Math.max(r.maxLen,dist.get(v));
+   const pct=dv.get(v)/U*100;R.obj[v].dU=Math.max(R.obj[v].dU,pct);if(e)R.obj[v].on=true;
+   r.dU=Math.max(r.dU,pct);r.coef=Math.max(r.coef,cf.get(v));r.maxLen=Math.max(r.maxLen,t.dist.get(v));
    if(o.t==='tomada'||o.t==='especial')r.nT++;if(o.t==='luz')r.nL++;
+   if(o.t==='qp'&&!(v in base)){base[v]=dv.get(v);r.feeds=(r.feeds||[]).concat(v)}
   }
  }
+ const done=new Set();let prog=true;
+ while(prog){prog=false;for(const k of S.circuits){if(done.has(k.id)||!T[k.id])continue;const rid=T[k.id].root.id;if(!(rid in base))continue;dropRun(k,base[rid]);done.add(k.id);prog=true}}
+ for(const k of S.circuits)if(!done.has(k.id)&&T[k.id]){R.circ[k.id].unfed=true;dropRun(k,0)}
+ R.fed=base;
  if(live)return R;
  // verificação
  const E=(arr,l,m)=>{arr.push([l,m]);if(l==='e')R.nErr++};
  if(!Q&&S.objs.length)E(R.glob,'e','Falta colocar o quadro elétrico.');
  for(const k of S.circuits){
-  const r=R.circ[k.id],K=KIND[k.kind]||KIND.out;R.P+=r.P;
-  if(!r.ncab){E(r.iss,'w','Circuito sem cabos ligados ao quadro.');continue}
+  const r=R.circ[k.id],K=KIND[k.kind]||KIND.out;if(!k.q)R.P+=r.P;
+  if(r.noPanel){E(r.iss,'e','O quadro parcial deste circuito já não existe — muda-o de quadro.');continue}
+  if(!r.ncab){E(r.iss,'w',k.q?'Circuito sem cabos ligados ao seu quadro parcial.':'Circuito sem cabos ligados ao quadro.');continue}
+  if(k.q){const f=S.circuits.find(f=>f.id!==k.id&&T[f.id]&&T[f.id].seen.has(k.q));if(f&&k.In>=f.In)E(r.iss,'w',`Disjuntor C${k.In} igual ou maior do que o de alimentação do quadro parcial (C${f.In}): o de cima pode disparar primeiro e desligar o quadro todo.`)}
   const iz=IZ[r.minSec];
   if(k.In>iz)E(r.iss,'e',`Disjuntor de ${k.In} A demasiado grande para o cabo de ${fS(r.minSec)} mm² (aguenta ${iz} A). O cabo pode aquecer e arder sem o disjuntor disparar.`);
   for(const c of S.cables)if(c.c===k.id&&R.cab[c.id]&&R.cab[c.id].tree&&R.cab[c.id].I>IZ[R.cab[c.id].sec]){E(r.iss,'e',`Há um troço de ${fS(R.cab[c.id].sec)} mm² com ${nf(R.cab[c.id].I,1)} A — acima do que o cabo aguenta.`);break}
@@ -374,13 +404,14 @@ function analyze(live){
   if(r.loop)E(r.iss,'w','Há cabos a fechar um anel neste circuito — confirma as ligações.');
   // sugestão
   const In2=INS.find(v=>v>=Math.max(r.I,k.kind==='luz'?6:10))||50;
-  const s2=SECS.find(s=>s>=K.min&&IZ[s]>=In2&&r.coef/s/U*100<=K.lim);
+  const s2=SECS.find(s=>s>=K.min&&IZ[s]>=In2&&(r.base+r.coef/s)/U*100<=K.lim);
   r.rec={In:In2,sec:s2};
  }
  for(const o of S.objs){
   if(o.t==='quadro')continue;const ro=R.obj[o.id];
+  if(o.t==='qp'&&!(o.id in R.fed))E(R.glob,'e',`Quadro parcial “${esc(o.name)}” não está alimentado: liga-o ao quadro geral com um cabo de um circuito de alimentação.`);
   if(!ro.circs.size)E(R.glob,'w',`“${esc(o.name)}” não tem nenhum cabo ligado.`);
-  else if(ro.circs.size>1&&o.t!=='caixa'&&o.t!=='prumada')E(R.glob,'e',`“${esc(o.name)}” está ligado a ${ro.circs.size} circuitos diferentes.`);
+  else if(ro.circs.size>1&&o.t!=='caixa'&&o.t!=='prumada'&&o.t!=='qp')E(R.glob,'e',`“${esc(o.name)}” está ligado a ${ro.circs.size} circuitos diferentes.`);
  }
  const orphan=S.cables.filter(c=>R.cab[c.id]&&!R.cab[c.id].tree).length;
  {const noT=S.cables.filter(c=>!wiresOf(c).includes('va')).length;if(noT)E(R.glob,'w',`${noT} cabo(s) sem fio de terra (verde-amarelo). Todos os pontos devem ter terra.`);
@@ -402,6 +433,7 @@ function objColor(o){const A=ANA&&ANA.obj[o.id];if(!A||!A.circs.size)return C.mu
 function drawSym(c,t,x,y,col,o,lit){
  c.save();c.translate(x,y);c.lineWidth=2;c.strokeStyle=col;c.fillStyle=col;c.lineCap='round';
  switch(t){
+  case'qp':c.fillStyle=C.paper;c.fillRect(-14,-9,28,18);c.strokeStyle=C.wall;c.lineWidth=2.2;c.strokeRect(-14,-9,28,18);c.fillStyle=C.wall;c.font='bold 11px Barlow,system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('QP',0,1);break;
   case'quadro':c.fillStyle=C.wall;c.fillRect(-14,-9,28,18);c.fillStyle=C.paper;c.font='bold 12px Barlow,system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('Q',0,1);break;
   case'luz':if(lit){const g=c.createRadialGradient(0,0,2,0,0,46);g.addColorStop(0,'rgba(255,214,60,.85)');g.addColorStop(1,'rgba(255,214,60,0)');c.fillStyle=g;c.beginPath();c.arc(0,0,46,0,7);c.fill()}
    c.fillStyle=lit?'#ffd63c':C.paper;c.beginPath();c.arc(0,0,9,0,7);c.fill();c.stroke();line(c,-6.3,-6.3,6.3,6.3);line(c,-6.3,6.3,6.3,-6.3);break;
@@ -568,7 +600,7 @@ function hint(){
  else if(tool==='win')h='Arrasta ao longo de uma parede para colocar uma janela (largura = comprimento)';
  else if(tool==='cota')h='Arrasta entre dois pontos para medir — a medida fica desenhada na planta (cota)';
  else if(tool==='door')h='Arrasta ao longo de uma parede para colocar uma porta (largura = comprimento)';
- else if(tool==='cabo'){const ci=circOf(S.active);h=draft?'Toca para fazer curvas · termina tocando noutro símbolo · para ir a outro piso, toca no último ponto e muda de piso no canto · Esc cancela':`Cabo do circuito “${ci?ci.name:'—'}”: toca no símbolo de partida (ex.: o quadro). Muda o circuito em “Circuitos”.`}
+ else if(tool==='cabo'){const ci=circOf(S.active);h=draft?'Toca para fazer curvas · termina tocando noutro símbolo · para ir a outro piso, toca no último ponto e muda de piso no canto · Esc cancela':`Cabo do circuito ${ci?cLabel(ci):''} “${ci?ci.name:'—'}”: toca no símbolo de partida (ex.: o quadro). Muda o circuito em “Circuitos”.`}
  else if(OT[tool])h=OT[tool].h;
  $('#hint').textContent=h;
 }
@@ -681,7 +713,7 @@ function fitF(){
 }
 function delSel(){
  if(!sel)return;pushUndo();const o=sel.o;
- if(sel.k==='obj'){S.objs=S.objs.filter(x=>x!==o);S.cables=S.cables.filter(c=>c.a!==o.id&&c.b!==o.id)}
+ if(sel.k==='obj'){S.objs=S.objs.filter(x=>x!==o);S.cables=S.cables.filter(c=>c.a!==o.id&&c.b!==o.id);if(o.t==='qp'){let n=0;for(const k of S.circuits)if(k.q===o.id){delete k.q;n++}if(PSEL===o.id)PSEL=null;if(n)toast(`${n} disjuntor(es) do quadro parcial passaram para o quadro geral.`)}}
  else if(sel.k==='cable')S.cables=S.cables.filter(x=>x!==o);
  else if(sel.k==='room')S.rooms=S.rooms.filter(x=>x!==o);
  else if(sel.k==='wall')S.walls=S.walls.filter(x=>x!==o);
@@ -755,14 +787,17 @@ function paneSel(){
   if(T.load)h+=`<div class="f"><label for="pw">Potência (W)</label><input id="pw" type="number" min="0" step="1" value="${+o.W||0}"></div>`;
   if(o.t==='prumada')h+=`<div class="f"><label for="pf2">Liga ${esc(fName(fl(o)))} a</label><select id="pf2">${S.floors.filter(f=>f.id!==fl(o)).map(f=>opt(f.id,o.f2,esc(f.name))).join('')}</select></div><div class="f"><label for="phv">Comprimento a somar (m)</label><input id="phv" type="number" min="0" step="0.1" value="${+o.hv||0}"></div><p class="muted">Soma-se aos cabos que saem desta ligação na outra planta. Entre pisos: pé-direito + laje. Para um anexo: o comprimento do percurso (enterrado ou aéreo) entre os dois edifícios.</p>`;
   if(o.t==='interruptor'||(T.load&&o.t!=='luz'))h+=`<div class="f"><label><input id="pon" type="checkbox" style="width:20px;min-height:20px;vertical-align:-4px"${o.on?' checked':''}> ${o.t==='interruptor'?'Interruptor ligado':'Aparelho ligado (no teste)'}</label></div>`;
-  h+=`<div class="kv"><span>Circuito</span><b>${cs.length?cs.map(c=>esc(c.name)).join(', '):'<span class="danger">sem ligação</span>'}</b>`;
+  if(o.t==='qp'){const mine=pCircs(o.id),fd=S.circuits.find(f=>f.q!==o.id&&ANA&&ANA.T&&ANA.T[f.id]&&ANA.T[f.id].seen.has(o.id)),Pq=mine.reduce((a,k)=>a+((ANA&&ANA.circ[k.id]||{}).P||0),0);
+   h+=`<div class="kv"><span>Código</span><b>${qpCode(o.id)}</b><span>Disjuntores</span><b>${mine.length}</b><span>Potência instalada</span><b>${fW(Pq)}</b><span>Corrente</span><b>${nf(Pq/U,1)} A</b><span>Alimentado por</span><b>${fd?cLabel(fd)+' '+esc(fd.name)+' (C'+fd.In+')':'<span class="danger">não alimentado</span>'}</b>${A&&A.dU?`<span>Queda de tensão até aqui</span><b>${nf(A.dU,2)} %</b>`:''}</div>
+   <div class="btns" style="margin-bottom:10px"><button id="pQp" class="prim">Ver / criar disjuntores deste quadro</button></div><p class="muted">Para o alimentar: no quadro geral cria um disjuntor (tipo “Alimentação de quadro parcial”) e traça um cabo desse circuito do quadro geral até aqui. Os circuitos deste quadro saem daqui.</p><div class="btns"><button id="pdel" class="danger">Apagar</button></div>`;return h}
+  h+=`<div class="kv"><span>Circuito</span><b>${cs.length?cs.map(c=>cLabel(c)+' '+esc(c.name)).join(', '):'<span class="danger">sem ligação</span>'}</b>`;
   if(T.load)h+=`<span>Corrente</span><b>${nf((+o.W||0)/U,2)} A</b>`;
   if(A&&A.circs.size)h+=`<span>Queda de tensão até aqui</span><b>${nf(A.dU,2)} %</b>`;
   h+=`</div><div class="btns"><button id="pdel" class="danger">Apagar</button></div>`;return h;
  }
  if(sel.k==='cable'){
   const ci=circOf(o.c),rc=ANA&&ANA.cab[o.id],s=secOf(o),L=cLen(o);
-  return`<h3>Cabo</h3><div class="f"><label for="pc">Circuito</label><select id="pc">${S.circuits.map(c=>opt(c.id,o.c,esc(c.name)+' — C'+c.In)).join('')}</select></div>
+  return`<h3>Cabo</h3><div class="f"><label for="pc">Circuito</label><select id="pc">${S.circuits.map(c=>opt(c.id,o.c,cLabel(c)+' '+esc(c.name)+' — C'+c.In)).join('')}</select></div>
   <div class="f"><label>Fios dentro do tubo (${wiresOf(o).length})</label><div style="display:flex;flex-wrap:wrap;gap:6px">${wiresOf(o).map((wk,i)=>{const W2=WIRES[wk]||WIRES.castanho;return`<button data-wdel="${i}" title="Retirar este fio" style="min-height:34px;padding:2px 9px;display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;border-radius:50%;background:${wk==='va'?'repeating-linear-gradient(45deg,#2e9e3e 0 4px,#f2d21b 4px 8px)':W2.c};border:1px solid var(--line)"></span>${W2.n} ✕</button>`}).join('')}</div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${WORD.map(wk=>{const W2=WIRES[wk];return`<button data-wadd="${wk}" style="min-height:34px;padding:2px 9px;font-size:14px" title="Acrescentar fio ${W2.n.toLowerCase()} (${W2.r})">+ ${W2.n}</button>`}).join('')}</div>
   <select id="pw2" style="margin-top:6px"><option value="">Escolher conjunto pronto…</option>${WPRE.map((p2,i)=>`<option value="${i}">${esc(p2[0])}</option>`).join('')}</select></div>
@@ -791,18 +826,22 @@ function paneSel(){
 }
 function paneCirc(){
  const tot=ANA?ANA.P:0;
- let h=`<h3>Circuitos do quadro</h3>
+ if(PSEL&&!S.objs.some(o=>o.id===PSEL))PSEL=null;
+ const PC=pCircs(PSEL),QPs=qps();
+ let h=`<h3>Quadros e circuitos</h3>
  <div class="f"><label for="gk">Potência contratada</label><select id="gk">${[1.15,2.3,3.45,4.6,5.75,6.9,10.35,13.8,17.25,20.7].map(v=>opt(v,kva(),nf(v,2)+' kVA')).join('')}</select></div>
  ${test?`<div class="live" style="margin-bottom:10px"><button class="brk ${RT.icp.on?'on':'trip'}" id="icp">${RT.icp.on?'Contador ligado':'Contador cortou — rearmar'}</button><span id="liveTot"></span></div><div class="hb" style="margin-bottom:12px"><i id="icpH"></i></div>`:''}
- <div class="f"><label for="nDis">Número de disjuntores no quadro</label><div class="cnum"><button id="nMinus" aria-label="Menos um disjuntor">−</button><input id="nDis" type="number" min="1" max="30" value="${S.circuits.length}"><button id="nPlus" aria-label="Mais um disjuntor">+</button></div></div>
+ <div class="f"><label>Quadro</label><div style="display:flex;flex-wrap:wrap;gap:6px">${[null,...QPs.map(o=>o.id)].map(id=>`<button data-psel="${id||''}" class="${(id||null)===PSEL?'prim':''}" style="min-height:36px;padding:3px 11px">${id?qpCode(id)+' · '+esc(panelName(id)):'Quadro geral'}</button>`).join('')}</div>${QPs.length?'':'<p class="muted" style="margin:6px 0 0;font-size:13.5px">Para um quadro parcial, coloca-o na planta com a ferramenta “Quadro parcial”.</p>'}</div>
+ ${PSEL?`<div class="iss r" style="margin-bottom:10px">${(()=>{const fd=ANA&&S.circuits.find(f=>ANA.T&&ANA.T[f.id]&&ANA.T[f.id].seen.has(PSEL)&&f.q!==PSEL);return fd?`Alimentado pelo disjuntor ${cLabel(fd)} “${esc(fd.name)}” (C${fd.In} · ${fS(fd.sec)} mm²) do ${esc(panelName(fd.q))}.`:'Ainda não está alimentado: no quadro de cima, cria um disjuntor de alimentação e traça um cabo desse circuito até este quadro parcial.'})()}</div>`:''}
+ <div class="f"><label for="nDis">Número de disjuntores ${PSEL?'neste quadro parcial':'no quadro geral'}</label><div class="cnum"><button id="nMinus" aria-label="Menos um disjuntor">−</button><input id="nDis" type="number" min="1" max="30" value="${PC.length}"><button id="nPlus" aria-label="Mais um disjuntor">+</button></div></div>
  <div class="qd" aria-label="Quadro elétrico"><div class="qm rcd ${test&&!RT.icp.on?'off trip':''}" title="Interruptor diferencial"><b>ID 40 A</b>30 mA<div style="display:flex;gap:4px;justify-content:center"><div class="lv"></div><div class="lv"></div></div>Diferencial</div>
- ${S.circuits.map((k,i)=>{const R=rt(k.id);return`<button class="qm ${k.id===S.active?'act':''} ${test&&!R.on?'off':''} ${test&&R.trip?'trip':''}" data-qm="${k.id}" title="${esc(k.name)}"><div class="st" style="background:${k.color}"></div><b>C${k.In}</b>${fS(k.sec)}<div class="lv"></div>D${i+1}</button>`}).join('')}</div>
+ ${PC.map((k,i)=>{const R=rt(k.id);return`<button class="qm ${k.id===S.active?'act':''} ${test&&!R.on?'off':''} ${test&&R.trip?'trip':''}" data-qm="${k.id}" title="${esc(k.name)}"><div class="st" style="background:${k.color}"></div><b>C${k.In}</b>${fS(k.sec)}<div class="lv"></div>D${i+1}</button>`}).join('')}</div>
  <div class="f"><label for="gd">Subidas/descidas acrescentadas a cada cabo (m)</label><input id="gd" type="number" min="0" step="0.5" value="${+S.desc||0}"></div>
  <div class="f"><label for="gm">Margem de cabo e tubo na lista de material (%)</label><input id="gm" type="number" min="0" step="5" value="${S.margin===undefined?10:S.margin}"></div>
  <p class="muted">O circuito marcado é o usado pela ferramenta “Cabo”.</p>`;
- for(const k of S.circuits){
+ for(const k of PC){
   const r=ANA&&ANA.circ[k.id],R=rt(k.id);
-  h+=`<div class="circ ${k.id===S.active?'act':''}" data-id="${k.id}"><div class="ch"><span class="dn">D${S.circuits.indexOf(k)+1}</span><input type="radio" name="act" value="${k.id}" ${k.id===S.active?'checked':''} aria-label="Circuito ativo" style="width:20px;height:20px"><span class="dot" style="background:${k.color}"></span><input type="text" data-f="name" value="${esc(k.name)}"></div>
+  h+=`<div class="circ ${k.id===S.active?'act':''}" data-id="${k.id}"><div class="ch"><span class="dn">${cLabel(k)}</span><input type="radio" name="act" value="${k.id}" ${k.id===S.active?'checked':''} aria-label="Circuito ativo" style="width:20px;height:20px"><span class="dot" style="background:${k.color}"></span><input type="text" data-f="name" value="${esc(k.name)}"></div>
   <div class="cr"><select data-f="In" aria-label="Disjuntor">${INS.map(v=>opt(v,k.In,'C'+v+' A')).join('')}</select><select data-f="sec" aria-label="Secção">${SECS.map(v=>opt(v,k.sec,fS(v)+' mm²')).join('')}</select><select data-f="kind" aria-label="Tipo">${Object.entries(KIND).map(([v,o])=>opt(v,k.kind,o.n)).join('')}</select></div>
   <div class="live">${test?`<button class="brk ${R.on?'on':(R.trip?'trip':'')}" data-brk="${k.id}">${R.on?'I':'O'}</button><span data-li="${k.id}" style="min-width:58px"></span><div class="hb"><i data-hb="${k.id}"></i></div>`:`<span class="muted">${r?fW(r.P)+' · '+nf(r.I,1)+' A':''}</span><span class="sp" style="flex:1"></span>`}<button data-del="${k.id}" class="danger" style="min-height:32px;padding:2px 9px" aria-label="Apagar circuito">✕</button></div></div>`;
  }
@@ -816,7 +855,7 @@ function paneVer(){
  for(const[l,m]of ANA.glob)h+=`<div class="iss ${l}">${m}</div>`;
  for(const k of S.circuits){
   const r=ANA.circ[k.id];if(!r)continue;const K=KIND[k.kind]||KIND.out;
-  h+=`<div class="ver"><h4><span class="dot" style="background:${k.color}"></span>${esc(k.name)}</h4>
+  h+=`<div class="ver"><h4><span class="dot" style="background:${k.color}"></span>${cLabel(k)} · ${esc(k.name)}${k.q?` <span class="muted" style="font-weight:500;font-size:13px">(${esc(panelName(k.q))})</span>`:''}</h4>
   <div class="kv"><span>Disjuntor / cabo</span><b>C${k.In} · ${r.minSec<Infinity&&r.minSec!==k.sec?fS(r.minSec)+' / ':''}${fS(k.sec)} mm²</b><span>Potência instalada</span><b>${fW(r.P)}</b><span>Corrente (tudo ligado)</span><b>${nf(r.I,1)} A</b>
   <span>Cabo mais longo até ao fim</span><b>${nf(r.maxLen,1)} m</b><span>Queda de tensão máx.</span><b>${nf(r.dU,2)} % <span class="muted">(máx. ${K.lim} %)</span></b><span>Pontos</span><b>${r.nL} luz · ${r.nT} tomadas</b></div>`;
   for(const[l,m]of r.iss)h+=`<div class="iss ${l}">${m}</div>`;
@@ -833,6 +872,7 @@ function bindPane(){
  const P=$('#pane'),q=s=>P.querySelector(s);
  let once=false;const pu=()=>{if(!once){pushUndo();once=true}};
  if(q('#pdel'))q('#pdel').onclick=delSel;
+ if(q('#pQp'))q('#pQp').onclick=()=>{PSEL=sel.o.id;const pc=pCircs(PSEL);if(pc.length){S.active=pc[0].id;save()}tab='circ';renderPane();hint()};
  if(!sel&&tab==='sel'){
   P.querySelectorAll('[data-fid]').forEach(d=>{const f=floorOf(d.dataset.fid);d.querySelectorAll('[data-ff]').forEach(inp=>inp.addEventListener('change',()=>{pu();if(inp.dataset.ff==='name'){f.name=inp.value.trim()||f.name}else if(inp.dataset.ff==='k'){f.k=inp.value==='anexo'?'anexo':undefined}else{f.h=Math.max(2,+inp.value||3);const i=S.floors.indexOf(f);for(const o of S.objs)if(o.t==='prumada'){const a=S.floors.findIndex(x=>x.id===fl(o)),b=S.floors.findIndex(x=>x.id===o.f2);if(Math.min(a,b)===i)o.hv=f.h}}changed();renderFloors()}))});
   P.querySelectorAll('[data-fdel]').forEach(b=>b.onclick=()=>{const id=b.dataset.fdel;if(S.floors.length<2){toast('Tem de existir pelo menos um piso.');return}
@@ -884,16 +924,17 @@ function bindPane(){
   P.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const id=b.dataset.del;if(S.cables.some(c=>c.c===id)){toast('Este circuito tem cabos. Apaga-os ou muda-os de circuito primeiro.');return}pushUndo();S.circuits=S.circuits.filter(c=>c.id!==id);if(S.active===id)S.active=S.circuits[0]?S.circuits[0].id:null;changed();renderPane()});
   P.querySelectorAll('[data-brk]').forEach(b=>b.onclick=()=>{const R=rt(b.dataset.brk);R.on=!R.on;R.trip='';R.heat=0;renderPane()});
   if(q('#icp'))q('#icp').onclick=()=>{RT.icp.on=!RT.icp.on;RT.icp.trip='';RT.icp.heat=0;renderPane()};
-  const setN=n=>{n=clamp(Math.round(n)||1,1,30);const L=S.circuits.length;if(n===L){renderPane();return}pushUndo();
-   if(n>L){for(let i=L;i<n;i++)S.circuits.push(mkC('Disjuntor '+(i+1),16,2.5,'tom',i))}
-   else{let blocked=null;while(S.circuits.length>n){const k=S.circuits[S.circuits.length-1];if(S.cables.some(c=>c.c===k.id)){blocked=k;break}S.circuits.pop()}
-    if(blocked)toast(`Não removi o D${S.circuits.length} (“${blocked.name}”) porque tem cabos. Apaga-os ou muda-os de circuito primeiro.`)}
+  const setN=n=>{const PC=pCircs(PSEL);n=clamp(Math.round(n)||(PSEL?0:1),PSEL?0:1,30);const L=PC.length;if(n===L){renderPane();return}pushUndo();
+   if(n>L){for(let i=L;i<n;i++)S.circuits.push(mkC('Disjuntor '+(i+1),16,2.5,'tom',S.circuits.length,PSEL))}
+   else{let blocked=null,list=PC.slice();while(list.length>n){const k=list[list.length-1];if(S.cables.some(c=>c.c===k.id)){blocked=k;break}list.pop();S.circuits=S.circuits.filter(x=>x!==k)}
+    if(blocked)toast(`Não removi o ${cLabel(blocked)} (“${blocked.name}”) porque tem cabos. Apaga-os ou muda-os de circuito primeiro.`)}
    if(!circOf(S.active))S.active=S.circuits[0]?S.circuits[0].id:null;changed();renderPane();hint()};
   if(q('#nDis'))q('#nDis').onchange=e=>setN(+e.target.value);
-  if(q('#nMinus'))q('#nMinus').onclick=()=>setN(S.circuits.length-1);
-  if(q('#nPlus'))q('#nPlus').onclick=()=>setN(S.circuits.length+1);
+  if(q('#nMinus'))q('#nMinus').onclick=()=>setN(pCircs(PSEL).length-1);
+  if(q('#nPlus'))q('#nPlus').onclick=()=>setN(pCircs(PSEL).length+1);
+  P.querySelectorAll('[data-psel]').forEach(b=>b.onclick=()=>{PSEL=b.dataset.psel||null;const pc=pCircs(PSEL);if(pc.length&&!pc.some(k=>k.id===S.active)){S.active=pc[0].id;save()}renderPane();hint()});
   P.querySelectorAll('[data-qm]').forEach(b=>b.onclick=()=>{const id=b.dataset.qm;if(test){const R=rt(id);R.on=!R.on;R.trip='';R.heat=0}else{S.active=id;save();hint()}renderPane();const card=P.querySelector(`.circ[data-id="${id}"]`);if(card)card.scrollIntoView({block:'nearest',behavior:'smooth'})});
-  if(q('#addC'))q('#addC').onclick=()=>{pushUndo();const k=mkC('Disjuntor '+(S.circuits.length+1),16,2.5,'tom',S.circuits.length);S.circuits.push(k);S.active=k.id;changed();renderPane();hint()};
+  if(q('#addC'))q('#addC').onclick=()=>{pushUndo();const k=mkC('Disjuntor '+(pCircs(PSEL).length+1),16,2.5,'tom',S.circuits.length,PSEL);S.circuits.push(k);S.active=k.id;changed();renderPane();hint()};
  }
 }
 
@@ -907,7 +948,7 @@ $('#bDraw').onclick=()=>setTest(false);$('#bTest').onclick=()=>setTest(true);
 function tick(dt){
  LIVE=analyze(true);let tot=0;
  for(const k of S.circuits){
-  const R=rt(k.id),I=LIVE.circ[k.id].I,r=I/k.In;tot+=LIVE.circ[k.id].P;
+  const R=rt(k.id),I=LIVE.circ[k.id].I,r=I/k.In;if(!k.q)tot+=LIVE.circ[k.id].P;
   if(R.on&&r>1.13)R.heat+=dt/(r>=7?0.05:8/(r*r-1));else R.heat=Math.max(0,R.heat-dt/8);
   if(R.on&&R.heat>=1){R.on=false;R.heat=0;R.trip='s';toast(`Disjuntor “${k.name}” (C${k.In}) disparou: ${nf(I,1)} A. Desliga aparelhos e volta a ligá-lo.`);if(tab==='circ')renderPane()}
   const li=document.querySelector(`[data-li="${k.id}"]`);if(li){li.textContent=nf(I,1)+' A';li.style.color=r>1.13?'var(--bad)':''}
@@ -1027,9 +1068,10 @@ function roomAt(x,y,tol,f){return S.rooms.filter(r=>(f===undefined||fl(r)===f)&&
 function where(d){const rs=roomAt((d.x1+d.x2)/2,(d.y1+d.y2)/2,0.1,fl(d));return rs.length?rs.map(r=>r.name).join(' / '):'—'}
 function material(){
  const mg=1+(S.margin===undefined?10:S.margin)/100,cnt=t=>S.objs.filter(o=>o.t===t).length,R=[];
- const n=S.circuits.length;
- if(S.objs.some(o=>o.t==='quadro')||n){const need=Math.ceil((n+2)*1.2),mods=[8,12,18,24,36,48,72].find(v=>v>=need)||need;R.push([`Quadro elétrico de ${mods} módulos`,1,'un'])}
- if(n)R.push(['Interruptor diferencial 40 A / 30 mA',1,'un']);
+ const n=S.circuits.length,mods=m=>{const need=Math.ceil((m+2)*1.2);return[8,12,18,24,36,48,72].find(v=>v>=need)||need};
+ if(S.objs.some(o=>o.t==='quadro')||n)R.push([`Quadro geral de ${mods(pCircs(null).length)} módulos`,1,'un']);
+ for(const o of qps())R.push([`Quadro parcial “${o.name}” de ${mods(pCircs(o.id).length)} módulos`,1,'un']);
+ const nd=(pCircs(null).length?1:0)+qps().filter(o=>pCircs(o.id).length).length;if(nd)R.push(['Interruptor diferencial 40 A / 30 mA',nd,'un']);
  const byIn={};for(const k of S.circuits)byIn[k.In]=(byIn[k.In]||0)+1;
  for(const In of Object.keys(byIn).sort((a,b)=>a-b))R.push([`Disjuntor C${In} (1P+N)`,byIn[In],'un']);
  const add=(t,l)=>{const q=cnt(t);if(q)R.push([l,q,'un'])};
@@ -1051,8 +1093,8 @@ function reportData(){
  if(S.doors.length)T.push({t:'Portas',h:[...PH,'Porta','Largura (m)','Entre / em'],b:S.doors.map((d,i)=>[...PF(d),'Porta '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
  if((S.windows||[]).length)T.push({t:'Janelas',h:[...PH,'Janela','Largura (m)','Divisão'],b:S.windows.map((d,i)=>[...PF(d),'Janela '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1)),where(d)])});
  if((S.dims||[]).length)T.push({t:'Cotas medidas',h:[...PH,'Cota','Medida (m)'],b:S.dims.map((d,i)=>[...PF(d),'Cota '+(i+1),m2(Math.hypot(d.x2-d.x1,d.y2-d.y1))])});
- const circ=S.circuits.map((k,i)=>{const r=A.circ[k.id]||{},L=S.cables.filter(c=>c.c===k.id).reduce((a,c)=>a+cTot(c),0),e=(r.iss||[]).some(x=>x[0]==='e'),w=(r.iss||[]).length;
-  return['D'+(i+1),k.name,'C'+k.In,fS(k.sec)+' mm²',(KIND[k.kind]||KIND.out).n,(r.nL||0)+' luz / '+(r.nT||0)+' tom.',fW(r.P||0),nf(r.I||0,1)+' A',nf(L,1),nf(r.dU||0,2)+' %',!r.ncab?'Sem cabos':e?'ERRO':w?'Aviso':'OK']});
+ const circ=S.circuits.map((k,i)=>{i=0;const r=A.circ[k.id]||{},L=S.cables.filter(c=>c.c===k.id).reduce((a,c)=>a+cTot(c),0),e=(r.iss||[]).some(x=>x[0]==='e'),w=(r.iss||[]).length;
+  return[cLabel(k),(k.q?'['+panelName(k.q)+'] ':'')+k.name,'C'+k.In,fS(k.sec)+' mm²',(KIND[k.kind]||KIND.out).n,(r.nL||0)+' luz / '+(r.nT||0)+' tom.',fW(r.P||0),nf(r.I||0,1)+' A',nf(L,1),nf(r.dU||0,2)+' %',!r.ncab?'Sem cabos':e?'ERRO':w?'Aviso':'OK']});
  T.push({t:'Quadro elétrico e circuitos',pg:1,h:['Disj.','Circuito','Calibre','Cabo','Tipo','Pontos','Potência','Corrente','Cabo (m)','Queda U','Estado'],b:circ});
  const per=new Map();for(const r of S.rooms)per.set(r.id,{nm:(MF?fName(fl(r))+' — ':'')+r.name,luz:0,interruptor:0,tomada:0,especial:0,fixo:0,caixa:0,W:0});
  const other={luz:0,interruptor:0,tomada:0,especial:0,fixo:0,caixa:0,W:0};
@@ -1060,7 +1102,7 @@ function reportData(){
  const pb=[...per.values()].map(e=>[e.nm,e]);if(Object.values(other).some(v=>v))pb.push(['Fora das divisões',other]);
  T.push({t:'Pontos elétricos por divisão',h:['Divisão','Luz','Interr.','Tomadas','T. especiais','Ap. fixos','Caixas','Potência'],b:pb.map(([n,e])=>[n,e.luz,e.interruptor,e.tomada,e.especial,e.fixo,e.caixa,fW(e.W)])});
  T.push({t:'Lista de material elétrico',h:['Material','Quantidade','Unid.'],b:material().map(r=>[r[0],nf(r[1]),r[2]])});
- const iss=[];for(const[,m]of A.glob)iss.push(unesc(m));S.circuits.forEach((k,i)=>{const r=A.circ[k.id];if(r)for(const[,m]of r.iss)iss.push('D'+(i+1)+' '+k.name+': '+unesc(m))});
+ const iss=[];for(const[,m]of A.glob)iss.push(unesc(m));S.circuits.forEach(k=>{const r=A.circ[k.id];if(r)for(const[,m]of r.iss)iss.push(cLabel(k)+' '+k.name+': '+unesc(m))});
  return{T,iss,tot:A.P};
 }
 function renderPlan(maxW,maxH,fid){return inFloor(()=>renderPlanF(maxW,maxH),fid)}
@@ -1097,7 +1139,7 @@ async function exportPDF(){
   doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Planta e instalação elétrica${f&&S.floors.length>1?' · '+(f.k==='anexo'?'Anexo: ':'')+f.name+' (pé-direito '+nf(+f.h||3,2)+' m)':''} · ${date} · grelha de 1 m · medidas em metros`,M,21);doc.setTextColor(0);
   if(img){const aw=PW-2*M,ah=PH-26-30,r=Math.min(aw/img.w,ah/img.h),w=img.w*r,h=img.h*r;doc.addImage(img.url,'JPEG',M+(aw-w)/2,25,w,h)}
   let lx=M,ly=PH-25;doc.setFontSize(8.5);
-  S.circuits.forEach((k,i)=>{const t=`D${i+1} ${k.name} (C${k.In} · ${fS(k.sec)} mm²)`,tw=doc.getTextWidth(t)+9;if(lx+tw>PW-M){lx=M;ly+=5}const[r,g,b]=hexRgb(k.color);doc.setFillColor(r,g,b);doc.rect(lx,ly-2.6,4,3,'F');doc.text(t,lx+5.5,ly);lx+=tw});
+  S.circuits.forEach((k,i)=>{const t=`${cLabel(k)} ${k.name} (C${k.In} · ${fS(k.sec)} mm²)`,tw=doc.getTextWidth(t)+9;if(lx+tw>PW-M){lx=M;ly+=5}const[r,g,b]=hexRgb(k.color);doc.setFillColor(r,g,b);doc.rect(lx,ly-2.6,4,3,'F');doc.text(t,lx+5.5,ly);lx+=tw});
   doc.setFontSize(7.5);doc.setTextColor(90);doc.text('Fios: castanho = fase · azul = neutro · verde-amarelo = terra · preto/cinzento = fase ou retorno. Etiqueta dos cabos: n.º de fios × secção · comprimento.',M,PH-9.5);doc.text('Símbolos: Q quadro · círculo com X ponto de luz · meia-lua tomada (cheia = especial) · quadrado com diagonal aparelho fixo · quadrado pequeno caixa de derivação · círculo com setas passagem entre pisos',M,PH-6);doc.setTextColor(0);
   });
   doc.addPage('a4','portrait');
@@ -1122,7 +1164,7 @@ async function exportPDF(){
 function printReport(imgs,D,date){
  const R=$('#rep');
  R.innerHTML=`<img src="${LOGO}" alt="Prazeres" style="float:right;width:38mm;border:0;max-height:none"><h1>${esc(S.name||'Projeto elétrico')}</h1><p>Planta e instalação elétrica · ${date} · grelha de 1 m · medidas em metros</p>${imgs.map(({f,img},i)=>`${S.floors.length>1?`<h2 class="${i?'pg':''}">${esc(f.name)}</h2>`:''}<img src="${img.url}" alt="Planta">`).join('')}
- <p>${S.circuits.map((k,i)=>`<span style="display:inline-block;width:10px;height:10px;background:${k.color};margin:0 4px 0 10px"></span>D${i+1} ${esc(k.name)} (C${k.In} · ${fS(k.sec)} mm²)`).join(' ')}</p>
+ <p>${S.circuits.map((k,i)=>`<span style="display:inline-block;width:10px;height:10px;background:${k.color};margin:0 4px 0 10px"></span>${cLabel(k)} ${esc(k.name)} (C${k.In} · ${fS(k.sec)} mm²)`).join(' ')}</p>
  ${D.T.map((t,i)=>`<h2 class="${i===0?'pg':''}">${esc(t.t)}</h2><table><tr>${t.h.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${t.b.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table>`).join('')}
  ${D.iss.length?`<h2>Problemas e avisos</h2><ul>${D.iss.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>`:''}`;
  document.body.classList.add('print');
